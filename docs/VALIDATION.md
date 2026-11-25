@@ -1,0 +1,46 @@
+# Validation and evidence
+
+Commands run from the repository root. Runtime needs Node 20+ and a WebGL2 browser; Python and Playwright are only needed for their respective checks. CI uses Node 22 and Python 3.12 on Ubuntu. Local visual checks used Chromium 156 with SwiftShader software WebGL.
+
+## Check map
+
+| Command | What it establishes |
+| --- | --- |
+| `npm test` | Geometry, movement, anchors/timestamps, manifest constraints, HTTP ranges/boundaries, bundled assets and static distribution behavior |
+| `python3 -m unittest discover -s tests -p 'test_*.py'` | Chroma/GrabCut, backward flow, ghost rejection, support anchoring, real RGB/mask timing/pose change, depth alignment and replacement camera drift |
+| `npm run test:browser` | GPU pixel math, WASD, seek/loop recovery, bundle/error handling, PNG export, benchmark reporting and responsive layout |
+| `npm run test:library` | All five presets, fixed-position foreground animation, mask sync, URL reloads, credits and mobile gallery |
+| `npm run test:shadows` | Pose-driven cast shape, dark contact, lifted-contact fading, empty-alpha behavior and no GL errors |
+| `node tests/distribution-browser.mjs` | The built app boots and decodes real video under a GitHub Pages-style subpath |
+| `npm run build` | Static site production with notices |
+| `npm run handoff` / `npm run verify:handoff` | Allowlisted export, per-file hashes and exclusion of host/private/cache files |
+
+`npm run test:all:browser` runs the four browser suites sequentially. Install with `npm ci` and `npx playwright install --with-deps chromium`. An explicit `CHROMIUM_PATH` may select an existing compatible browser. No machine-specific browser paths are embedded in source.
+
+Tests write screenshots and fresh reports under ignored `artifacts/`, including `artifacts/reports/`. Clean clones do not need raw `scenes/`. The older optional prepared-garden browser check runs only when that local preparation exists.
+
+## Handoff verification
+
+[The local handoff report](validation/handoff-checks.json) records **13 Node checks, 11 Python checks, all four browser suites, the static build and source-archive verification passing**. The exported copy also passed Node tests before installing dev dependencies, a locked install, a static subpath browser check and local Git staging/ignore checks. Repackaging that extracted copy reproduced the same archive hash. The prepared GitHub workflow has not run remotely; no push or deployment was performed.
+
+## Curated evidence
+
+The following are dated snapshots from local checks, not reference truth for every future code or input change:
+
+- [Shadow validation](validation/shadow-validation.json): visible shadow on the synthetic ground, changed cast pixels between poses, contact darkening of 50 intensity levels when planted versus 0 when raised, no shadow from empty alpha, no GL errors.
+- [Replacement-camera validation](validation/camera-stability.json): forward/backward background flow, actor-depth exclusion and RANSAC similarity over sampled frames; maximum estimated view shift about 8.53 pixels at 1280×720. It is residual motion, not a zero-drift claim.
+- [Example-library validation](validation/examples-validation.json): five cases advanced foreground frames without changing world position; masks remained synchronized; reload and mobile use passed.
+
+The camera's rejected tennis input showed shifts of hundreds of pixels; it has been removed from the active gallery and source bundle. The compatibility ID `court-dog` now uses the steadier enclosure video.
+
+Older reports in [history/results/](history/results/) correspond to the **22 November** diagnostic configuration. In particular, the original stationary-contact report predates the toy's stronger wave/alternating steps. They are preserved for traceability, not claimed as fresh results for updated footage.
+
+## Performance scope
+
+Browser reports include display frame-interval distributions, CPU draw/upload submission, optional asynchronous GPU queries, source dimensions/times, decoder frame/drop counters and configuration. They do not measure display scanout or input-to-photon latency. Display refresh can exceed source FPS without adding decoded detail.
+
+Local software WebGL measured roughly **5–6 display FPS at 1280×720**, below the 30 FPS strong target on that renderer. It is not a hardware GPU measurement, and the course's actual minimum is unknown. No supplied course clips/GPU/rules/baseline exist here, so no course pass or ranking claim is justified.
+
+## When updating results
+
+Retain the example ID, timestamps, placement, settings, source provenance and device. Compare visual changes at matched states. Use an independently appropriate reference for quality claims; the in-app alpha baseline shares extraction/placement. Update committed evidence deliberately and keep generated CI/test output out of source control. See [HANDOFF.md](../HANDOFF.md) for remaining acceptance work.

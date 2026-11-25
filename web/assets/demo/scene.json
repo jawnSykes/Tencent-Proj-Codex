@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "name": "Garden video pair",
+  "output": {
+    "width": 1280,
+    "height": 720
+  },
+  "camera": {
+    "height": 3,
+    "distance": 8,
+    "targetZ": 0,
+    "fov": 45
+  },
+  "object": {
+    "height": 1.9,
+    "anchor": [
+      0.5,
+      0.92
+    ],
+    "referenceHeight": 0.82,
+    "position": [
+      0,
+      0
+    ],
+    "speed": 1.8,
+    "anchors": []
+  },
+  "key": {
+    "color": [
+      0.05,
+      0.8,
+      0.18
+    ],
+    "tolerance": 0.22,
+    "softness": 0.16,
+    "spill": 0.85
+  },
+  "shadow": {
+    "opacity": 0.74,
+    "radius": 0.35,
+    "direction": [
+      0.85,
+      -0.5
+    ],
+    "softness": 0.035
+  },
+  "appearance": {
+    "exposure": 1,
+    "warmth": 0
+  },
+  "occlusion": {
+    "enabled": true,
+    "near": 1,
+    "far": 30,
+    "softness": 0.06
+  },
+  "playback": {
+    "duration": 8,
+    "loop": true
+  },
+  "extraction": "chroma",
+  "layers": [],
+  "media": {
+    "background": "background.webm",
+    "object": "object.webm",
+    "depth": "depth.webm"
+  },
+  "preparation": {
+    "method": "deterministic Canvas2D diagnostic scene, VP8 WebCodecs with CFR WebM timestamps",
+    "seed": 127,
+    "depthSource": "synthetic known geometry; not estimated from RGB",
+    "nominalFPS": 30,
+    "requestedDurationSeconds": 8
+  }
+}

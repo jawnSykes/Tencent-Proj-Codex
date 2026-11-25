@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "name": "Enclosure visitor",
+  "output": {
+    "width": 1280,
+    "height": 720
+  },
+  "camera": {
+    "height": 1.65,
+    "distance": 8,
+    "targetZ": 0,
+    "fov": 52
+  },
+  "object": {
+    "height": 0.92,
+    "referenceHeight": 0.6870855148342059,
+    "anchor": [
+      0.5,
+      0.9361111111111111
+    ],
+    "position": [
+      0.8001978182359469,
+      5.199347995115486
+    ],
+    "speed": 1.5,
+    "anchors": []
+  },
+  "extraction": "mask",
+  "shadow": {
+    "opacity": 0.74,
+    "radius": 0.35,
+    "direction": [
+      0.85,
+      -0.5
+    ],
+    "softness": 0.035
+  },
+  "appearance": {
+    "exposure": 0.94,
+    "warmth": -0.03
+  },
+  "occlusion": {
+    "enabled": true,
+    "near": 1,
+    "far": 30,
+    "softness": 0.12
+  },
+  "playback": {
+    "duration": 2.5,
+    "loop": true
+  },
+  "media": {
+    "background": "../media/elephant-background.webm",
+    "depth": "../media/elephant-depth.webm",
+    "object": "../media/dog-object.webm",
+    "mask": "../media/dog-mask.webm"
+  },
+  "preparation": {
+    "method": "Original-resolution real DAVIS footage with supplied manual masks; no learned extraction claim",
+    "fps": 24,
+    "foreground": {
+      "frames": 60,
+      "anchor": [
+        0.5,
+        0.9361111111111111
+      ],
+      "referenceHeight": 0.6870855148342059,
+      "source": "dog"
+    },
+    "background": {
+      "frames": 72,
+      "source": "elephant",
+      "registration": "background-feature affine registration, fixed common crop",
+      "registeredFrames": 71,
+      "crop": [
+        222,
+        40,
+        738,
+        415
+      ],
+      "depth": "Annotation-derived actor layer with approximate ground-calibrated depth; not a full scene reconstruction"
+    },
+    "license": "CC BY-NC 4.0",
+    "credits": "../credits.html",
+    "animation": "Original articulated source motion; source translation normalized to a support anchor; fixed spatial scale preserves pose changes",
+    "replacementNote": "Replaces Courtside visitor's panning tennis source with the registered enclosure video; the legacy example URL is retained."
+  }
+}

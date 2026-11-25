@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101a19">
+  <title>Grounded — interactive video compositing</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Grounded home"><span class="brand-icon">g.</span> grounded<span class="brand-note">VIDEO COMPOSITING LAB</span></a>
+    <div class="header-actions"><span id="mode-badge" class="badge">SYNTHETIC STUDY</span><button id="export-scene" class="quiet">Save scene</button><button id="snapshot" class="primary">Save frame <span aria-hidden="true">↗</span></button></div>
+  </header>
+  <main>
+    <section class="workspace" aria-label="Compositing workspace">
+      <div class="section-heading"><div><p class="eyebrow">01 / COMPOSITION</p><h1>Place it in the world.</h1></div><p class="intro">Two videos. One scene.<br>Move the object with <strong>W A S D</strong>.</p></div>
+      <div class="library-heading"><p class="eyebrow">EXPLORE VIDEO PAIRS</p><span id="library-count">Loading examples…</span></div>
+      <div id="example-library" class="example-library" role="group" aria-label="Choose a video pair"></div>
+      <div class="example-caption"><p id="example-description">Choose a scene. The foreground keeps moving as you place it.</p><a id="source-credits" href="assets/examples/credits.html" hidden>Footage & credits ↗</a></div>
+      <div class="viewer-shell">
+        <div class="viewer-toolbar"><div class="live-label"><span></span><span id="scene-name">Garden study</span></div><div class="view-tabs" role="group" aria-label="Preview mode"><button data-view="0" class="active" aria-pressed="true">Composite</button><button data-view="1" aria-pressed="false">Baseline</button><button data-view="2" aria-pressed="false">Alpha</button><button data-view="3" aria-pressed="false">Depth</button></div><span id="resolution-label">1280 × 720</span></div>
+        <div class="canvas-wrap"><canvas id="composition" width="1280" height="720" tabindex="0" aria-label="Composited video. Use W A S D to move the object; space pauses playback."></canvas><div class="canvas-label"><span id="source-label">GENERATED SCENE · NO COURSE FOOTAGE</span><span id="position-label">X 0.00 / Z 0.00</span></div><div id="loading" hidden>Preparing video sources…</div></div>
+        <div class="transport"><button id="play" class="icon-button" aria-label="Pause playback">Ⅱ</button><button id="restart" class="icon-button" aria-label="Restart playback">↺</button><span id="time-label">0:00 / 0:08</span><input type="range" id="timeline" min="0" max="8" value="0" step="0.01" aria-label="Playback position"><span id="motion-state" class="motion-state">Foreground animating</span><label class="small-check"><input id="loop" type="checkbox"> Loop</label></div>
+      </div>
+      <div class="under-viewer"><div class="key-help"><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span><span>Move on ground</span><span class="separator"></span><span class="key">R</span><span>Reset position</span></div><label class="small-check"><input type="checkbox" id="grid"> Ground grid</label></div>
+      <div class="metrics" aria-label="Runtime metrics"><div><span class="metric-label">DISPLAY RATE</span><strong id="fps">—<small> FPS</small></strong></div><div><span class="metric-label">FRAME INTERVAL · P95</span><strong id="frame-time">—<small> ms</small></strong></div><div><span class="metric-label">GPU · LAST SAMPLE</span><strong id="gpu-time">—<small> ms</small></strong></div><div><span class="metric-label">OUTPUT</span><strong id="output-size">720<small> p</small></strong></div></div>
+      <div class="evaluation"><div><p class="eyebrow">REPEATABLE EVALUATION</p><p>Replay a fixed movement path and export frame timings.</p></div><div class="button-row"><button id="trajectory">Run trajectory</button><button id="benchmark">Benchmark · 8s</button><button id="export-report" class="quiet">Export report ↓</button></div></div>
+      <p id="status" role="status" aria-live="polite">Synthetic demo ready. Load a video pair to composite your own scene.</p>
+    </section>
+    <aside aria-label="Scene controls">
+      <section class="panel"><div class="panel-title"><p class="eyebrow">02 / SOURCES</p><button id="demo" class="text-button">Reset demo</button></div>
+        <label class="file-card"><span class="source-number">A</span><span><strong>Background video</strong><small id="background-name">Generated garden</small></span><span class="upload-icon">↑</span><input id="background-file" type="file" accept="video/*" aria-label="Load background video"></label>
+        <label class="file-card"><span class="source-number coral">B</span><span><strong>Object video</strong><small id="object-name">Animated toy · green screen</small></span><span class="upload-icon">↑</span><input id="object-file" type="file" accept="video/*" aria-label="Load object video"></label>
+        <div class="button-row"><label class="file-button">Load scene bundle<input id="bundle-file" type="file" multiple accept=".json,video/*,image/*" aria-label="Load manifest and scene assets"></label><button id="make-demo" class="quiet">Make video pair</button></div>
+        <p class="hint">Select a manifest and its files together to restore a prepared scene. The demo can also be encoded into real videos.</p>
+      </section>
+      <section class="panel"><p class="eyebrow">03 / EXTRACTION</p>
+        <label class="field">Method<select id="extraction"><option value="chroma">Chroma key</option><option value="mask">Prepared mask video</option><option value="alpha">Embedded alpha</option></select></label>
+        <div id="chroma-controls"><label class="field">Screen color<input id="key-color" type="color" value="#0dcc2e"></label><label class="slider-label">Tolerance<output id="tolerance-value">0.22</output><input id="tolerance" type="range" min="0" max="0.6" value="0.22" step="0.005"></label><label class="slider-label">Edge softness<output id="softness-value">0.16</output><input id="softness" type="range" min="0.001" max="0.4" value="0.16" step="0.005"></label></div>
+        <label class="file-button full">Load alpha mask video<input id="mask-file" type="file" accept="video/*" aria-label="Load alpha mask video"></label><p id="mask-name" class="hint">White = object · black = background. Must match the object video.</p>
+      </section>
+      <section class="panel"><p class="eyebrow">04 / GROUND & APPEARANCE</p>
+        <label class="slider-label">Object height<output id="height-value">1.90</output><input id="height" type="range" min="0.2" max="5" value="1.9" step="0.01"></label>
+        <div class="two-fields"><label>Anchor X<input id="anchor-x" type="number" min="0" max="1" step="0.01" value="0.5"></label><label>Anchor Y<input id="anchor-y" type="number" min="0" max="1" step="0.01" value="0.92"></label></div>
+        <label class="slider-label">Shadow strength<output id="shadow-value">0.72</output><input id="shadow" type="range" min="0" max="0.95" value="0.72" step="0.01"></label>
+        <label class="slider-label">Exposure<output id="exposure-value">1.00</output><input id="exposure" type="range" min="0.3" max="2" value="1" step="0.01"></label>
+        <label class="small-check"><input id="occlusion" type="checkbox" checked> Depth occlusion</label>
+        <label class="file-button full">Load scene depth<input id="depth-file" type="file" accept="video/*,image/*" aria-label="Load scene depth video or image"></label><p id="depth-name" class="hint">Demo post has known depth. For your footage, load depth or define foreground polygons in a scene.</p>
+        <details><summary>Camera calibration</summary><div class="two-fields"><label>Height<input id="camera-height" type="number" min="0.1" max="100" step="0.1" value="3"></label><label>Distance<input id="camera-distance" type="number" min="0.5" max="1000" step="0.1" value="8"></label></div><label class="field">Vertical FOV<input id="camera-fov" type="number" min="10" max="120" step="1" value="45"></label><p class="hint">Static camera looking at the ground target. Adjust with the ground grid visible. Scene bundles support a target Z offset.</p></details>
+      </section>
+    </aside>
+  </main>
+  <footer><span>GROUNDED / INTERACTIVE COMPOSITING</span><span>Local files stay in your browser. <a href="help.html">Workflow & limitations ↗</a></span></footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

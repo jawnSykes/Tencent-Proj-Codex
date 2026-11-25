@@ -1,0 +1,38 @@
+{
+  "background": "web/assets/examples/court-dog/../media/elephant-background.webm",
+  "method": "Forward/backward-checked background flow, actor-depth exclusion and RANSAC similarity",
+  "samples": [
+    {
+      "frame": 12,
+      "backgroundInliers": 683,
+      "medianViewShiftPixels": 0.3847821354866028,
+      "maxViewShiftPixels": 0.5493971705436707
+    },
+    {
+      "frame": 24,
+      "backgroundInliers": 252,
+      "medianViewShiftPixels": 2.4154622554779053,
+      "maxViewShiftPixels": 3.5507912635803223
+    },
+    {
+      "frame": 36,
+      "backgroundInliers": 168,
+      "medianViewShiftPixels": 4.231393337249756,
+      "maxViewShiftPixels": 7.539316177368164
+    },
+    {
+      "frame": 48,
+      "backgroundInliers": 98,
+      "medianViewShiftPixels": 4.839573383331299,
+      "maxViewShiftPixels": 8.531904220581055
+    },
+    {
+      "frame": 60,
+      "backgroundInliers": 53,
+      "medianViewShiftPixels": 1.8649322986602783,
+      "maxViewShiftPixels": 3.2323062419891357
+    }
+  ],
+  "maxViewShiftPixels": 8.531904220581055,
+  "example": "Enclosure visitor"
+}

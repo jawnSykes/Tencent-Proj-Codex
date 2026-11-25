@@ -1,0 +1,475 @@
+{
+  "createdAt": "2026-11-25T10:15:56.201Z",
+  "device": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "results": [
+    {
+      "id": "courtyard-dog",
+      "before": {
+        "background": {
+          "width": 1280,
+          "height": 720,
+          "duration": 2.959,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 25,
+          "droppedVideoFrames": 10
+        },
+        "object": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.5,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 25,
+          "droppedVideoFrames": 9
+        },
+        "mask": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.5,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 25,
+          "droppedVideoFrames": 9
+        },
+        "depth": {
+          "width": 1280,
+          "height": 720,
+          "duration": 2.959,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 25,
+          "droppedVideoFrames": 9
+        }
+      },
+      "after": {
+        "background": {
+          "width": 1280,
+          "height": 720,
+          "duration": 2.959,
+          "currentTime": 1.2806,
+          "presentedTime": 0.958,
+          "totalVideoFrames": 51,
+          "droppedVideoFrames": 30
+        },
+        "object": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.5,
+          "currentTime": 1.2805,
+          "presentedTime": 0.958,
+          "totalVideoFrames": 51,
+          "droppedVideoFrames": 28
+        },
+        "mask": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.5,
+          "currentTime": 1.2685,
+          "presentedTime": 0.958,
+          "totalVideoFrames": 51,
+          "droppedVideoFrames": 28
+        },
+        "depth": {
+          "width": 1280,
+          "height": 720,
+          "duration": 2.959,
+          "currentTime": 1.2685,
+          "presentedTime": 0.958,
+          "totalVideoFrames": 51,
+          "droppedVideoFrames": 29
+        }
+      },
+      "config": {
+        "name": "Courtyard companion",
+        "loop": true,
+        "position": [
+          -1.249220375391162,
+          5.142388429827589
+        ],
+        "initial": [
+          -1.249220375391162,
+          5.142388429827589
+        ],
+        "extraction": "mask",
+        "output": {
+          "width": 1280,
+          "height": 720
+        }
+      }
+    },
+    {
+      "id": "court-dog",
+      "before": {
+        "background": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 24,
+          "droppedVideoFrames": 8
+        },
+        "object": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.5,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 24,
+          "droppedVideoFrames": 8
+        },
+        "mask": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.5,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 24,
+          "droppedVideoFrames": 9
+        },
+        "depth": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 24,
+          "droppedVideoFrames": 8
+        }
+      },
+      "after": {
+        "background": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 1.2247,
+          "presentedTime": 0.958,
+          "totalVideoFrames": 49,
+          "droppedVideoFrames": 27
+        },
+        "object": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.5,
+          "currentTime": 1.2245,
+          "presentedTime": 0.958,
+          "totalVideoFrames": 49,
+          "droppedVideoFrames": 26
+        },
+        "mask": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.5,
+          "currentTime": 1.2244,
+          "presentedTime": 0.958,
+          "totalVideoFrames": 49,
+          "droppedVideoFrames": 27
+        },
+        "depth": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 1.2159,
+          "presentedTime": 0.958,
+          "totalVideoFrames": 49,
+          "droppedVideoFrames": 27
+        }
+      },
+      "config": {
+        "name": "Enclosure visitor",
+        "loop": true,
+        "position": [
+          0.8001978182359469,
+          5.199347995115486
+        ],
+        "initial": [
+          0.8001978182359469,
+          5.199347995115486
+        ],
+        "extraction": "mask",
+        "output": {
+          "width": 1280,
+          "height": 720
+        }
+      }
+    },
+    {
+      "id": "enclosure-camel",
+      "before": {
+        "background": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 33,
+          "droppedVideoFrames": 16
+        },
+        "object": {
+          "width": 960,
+          "height": 720,
+          "duration": 3.75,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 33,
+          "droppedVideoFrames": 15
+        },
+        "mask": {
+          "width": 960,
+          "height": 720,
+          "duration": 3.75,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 34,
+          "droppedVideoFrames": 18
+        },
+        "depth": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 34,
+          "droppedVideoFrames": 18
+        }
+      },
+      "after": {
+        "background": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 1.2694,
+          "presentedTime": 0.958,
+          "totalVideoFrames": 59,
+          "droppedVideoFrames": 36
+        },
+        "object": {
+          "width": 960,
+          "height": 720,
+          "duration": 3.75,
+          "currentTime": 1.2693,
+          "presentedTime": 0.958,
+          "totalVideoFrames": 59,
+          "droppedVideoFrames": 34
+        },
+        "mask": {
+          "width": 960,
+          "height": 720,
+          "duration": 3.75,
+          "currentTime": 1.2143,
+          "presentedTime": 0.875,
+          "totalVideoFrames": 60,
+          "droppedVideoFrames": 36
+        },
+        "depth": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 1.2292,
+          "presentedTime": 0.917,
+          "totalVideoFrames": 60,
+          "droppedVideoFrames": 37
+        }
+      },
+      "config": {
+        "name": "Safari crossing",
+        "loop": true,
+        "position": [
+          1.0302306837304636,
+          5.307389325539896
+        ],
+        "initial": [
+          1.0302306837304636,
+          5.307389325539896
+        ],
+        "extraction": "mask",
+        "output": {
+          "width": 1280,
+          "height": 720
+        }
+      }
+    },
+    {
+      "id": "enclosure-performer",
+      "before": {
+        "background": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 22,
+          "droppedVideoFrames": 9
+        },
+        "object": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.959,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 22,
+          "droppedVideoFrames": 8
+        },
+        "mask": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.959,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 22,
+          "droppedVideoFrames": 8
+        },
+        "depth": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 0.2,
+          "presentedTime": 0.167,
+          "totalVideoFrames": 22,
+          "droppedVideoFrames": 8
+        }
+      },
+      "after": {
+        "background": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 1.2933,
+          "presentedTime": 1,
+          "totalVideoFrames": 49,
+          "droppedVideoFrames": 30
+        },
+        "object": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.959,
+          "currentTime": 1.2931,
+          "presentedTime": 1,
+          "totalVideoFrames": 49,
+          "droppedVideoFrames": 28
+        },
+        "mask": {
+          "width": 960,
+          "height": 720,
+          "duration": 2.959,
+          "currentTime": 1.2868,
+          "presentedTime": 1,
+          "totalVideoFrames": 49,
+          "droppedVideoFrames": 28
+        },
+        "depth": {
+          "width": 1280,
+          "height": 720,
+          "duration": 3,
+          "currentTime": 1.2867,
+          "presentedTime": 1,
+          "totalVideoFrames": 48,
+          "droppedVideoFrames": 28
+        }
+      },
+      "config": {
+        "name": "An unexpected stage",
+        "loop": true,
+        "position": [
+          0.5433753879358328,
+          5.6742173678975245
+        ],
+        "initial": [
+          0.5433753879358328,
+          5.6742173678975245
+        ],
+        "extraction": "mask",
+        "output": {
+          "width": 1280,
+          "height": 720
+        }
+      }
+    },
+    {
+      "id": "garden",
+      "before": {
+        "background": {
+          "width": 1280,
+          "height": 720,
+          "duration": 8,
+          "currentTime": 0.2,
+          "presentedTime": 0.2,
+          "totalVideoFrames": 21,
+          "droppedVideoFrames": 5
+        },
+        "object": {
+          "width": 384,
+          "height": 512,
+          "duration": 8,
+          "currentTime": 0.2,
+          "presentedTime": 0.2,
+          "totalVideoFrames": 21,
+          "droppedVideoFrames": 5
+        },
+        "depth": {
+          "width": 1280,
+          "height": 720,
+          "duration": 8,
+          "currentTime": 0.2,
+          "presentedTime": 0.2,
+          "totalVideoFrames": 21,
+          "droppedVideoFrames": 5
+        }
+      },
+      "after": {
+        "background": {
+          "width": 1280,
+          "height": 720,
+          "duration": 8,
+          "currentTime": 1.1372,
+          "presentedTime": 0.933,
+          "totalVideoFrames": 50,
+          "droppedVideoFrames": 27
+        },
+        "object": {
+          "width": 384,
+          "height": 512,
+          "duration": 8,
+          "currentTime": 1.1358,
+          "presentedTime": 0.933,
+          "totalVideoFrames": 50,
+          "droppedVideoFrames": 27
+        },
+        "depth": {
+          "width": 1280,
+          "height": 720,
+          "duration": 8,
+          "currentTime": 1.1355,
+          "presentedTime": 0.933,
+          "totalVideoFrames": 50,
+          "droppedVideoFrames": 28
+        }
+      },
+      "config": {
+        "name": "Garden video pair",
+        "loop": true,
+        "position": [
+          0,
+          0
+        ],
+        "initial": [
+          0,
+          0
+        ],
+        "extraction": "chroma",
+        "output": {
+          "width": 1280,
+          "height": 720
+        }
+      }
+    }
+  ],
+  "checks": {
+    "defaultRealPair": true,
+    "allPairsAnimated": true,
+    "maskSynchronization": true,
+    "reloadSelection": true,
+    "mobileGallery": true
+  }
+}

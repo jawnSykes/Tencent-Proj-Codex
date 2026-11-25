@@ -1,0 +1,27 @@
+# Changelog
+
+## Unreleased — handoff cleanup
+
+- Added human/agent handoff, architecture, validation, contributor and GitHub shipping documentation.
+- Preserved the owner's choice to leave original code unlicensed; separated code, dataset and specification notices.
+- Added CI, a static build and a checked source/docs/media export with per-file SHA-256 hashes.
+- Removed host-specific browser discovery, retired tennis media and bytecode; separated ignored generated reports from curated/historical evidence.
+
+## 2026-11-25 — shadows and stable replacement
+
+- Replaced a fixed light ellipse with current-alpha cast and contact shadows; increased built-in opacity to 0.74.
+- Added pose-change, lifted-contact and empty-mask rendering checks.
+- Replaced the panning tennis clip with the enclosure background; kept `court-dog` URLs working under Enclosure visitor.
+- Added residual camera-motion validation and refreshed previews.
+
+## 2026-11-25 — real video library
+
+- Added four real-footage compositions using DAVIS source frames and supplied masks, plus a five-pair gallery.
+- Added visible original foreground pose animation, looping playback, scene URL persistence and credits.
+- Strengthened the garden toy's wave and alternating steps.
+
+## 2026-11-22 — initial implementation
+
+- Implemented WebGL2 compositing, synchronized videos, calibrated ground placement, WASD motion, prepared masks/depth, diagnostics and exports.
+- Added offline chroma/GrabCut/mask preparation, temporal refinement and anchor tracking.
+- Added synthetic videos, unit/browser checks and measured software-renderer diagnostics. Course acceptance remained unverified.

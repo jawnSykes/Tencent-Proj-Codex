@@ -1,0 +1,56 @@
+# Project handoff
+
+Current implementation: **25 November 2026**. Start the bundled app with `npm start`; no external service or model is needed. Read this file before the historical plan.
+
+## What is ready
+
+- Five selectable, looping video pairs, including four prepared real-footage compositions and the procedural garden robot.
+- Browser WebGL2 rendering at 1280×720, native video decode, WASD ground translation and perspective scale.
+- Chroma key, supplied-mask and embedded-alpha paths; matching mask and object timestamps; background actor-depth and static polygon occlusion.
+- Animated mask-projected shadows with darker contact and height-dependent softness. Empty alpha produces no shadow; lifted feet reduce contact. Built-in strength is 0.74.
+- Scene calibration/settings, source-file bundles, synchronized seek/loop, matched baseline/alpha/depth views, PNG/manifest/timing export.
+- Optional offline OpenCV preparation with chroma/GrabCut/external-mask input, backward flow refinement, cut resets, support-anchor tracks and metadata.
+- Tests, GitHub Actions CI, static build, explicit-allowlist handoff ZIP and checksum verification.
+
+## Owner decisions and recent fixes
+
+1. **Original code stays unlicensed.** This is a collaborator handoff, not an open-source license grant. Do not add MIT/Apache/etc. without a new owner instruction.
+2. Real footage and derived previews retain **CC BY-NC 4.0**. Keep credits and upstream notices. No model weights or course footage are bundled.
+3. Foreground animation must stay visible without WASD. Do not replace articulated motion with translation-only animation.
+4. The old tennis camera panned too far for the static-camera model. The `court-dog` ID now opens **Enclosure visitor**, using the steadier registered elephant background. Preserve the old ID for existing URLs. Retired tennis media has been removed.
+5. A fixed faint ellipse was insufficient. Shadows now derive from the current mask, key or alpha; keep the pose/contact regression checks.
+6. The performer preset starts with uncertain depth occlusion disabled, placing it in front. This is deliberate, not a missing asset.
+
+## Entry points
+
+| Need | File |
+| --- | --- |
+| App state, input, UI and loading | `web/app.js` |
+| GLSL compositor, shadow projection, uploads and GPU timing | `web/renderer.js` |
+| Camera math, defaults, schema validation, movement and metrics | `web/core.js` |
+| Decode, seek, frame metadata and synchronization | `web/media.js` |
+| Example catalog and prepared scene manifests | `web/assets/examples/` |
+| Procedural animation and WebM encoding | `web/demo.js`, `web/webm.js` |
+| Foreground preparation | `tools/prepare.py` |
+| Optional source download / real-case rebuild | `tools/fetch_real_media.py`, `tools/build_examples.py` |
+| Test and report map | `docs/VALIDATION.md` |
+| Shipping/export policy | `distribution.json`, `tools/package_handoff.py` |
+
+## Known limits
+
+- Static calibrated camera model; no general camera-pose/depth inference. Even registered real clips retain some parallax. The replacement enclosure's sampled residual view shift is below 9 pixels at 720p, not zero.
+- Single-view upright billboard. Body contact, disocclusion and shadows are approximations; full subject relighting is absent.
+- Supplied annotations provide the real-demo masks. GrabCut is a baseline for simpler footage, not an automatic production matting system.
+- Short loops can cut. Lighting/color matching is basic. A source shadow is not reconstructed automatically.
+- The in-app baseline shares segmentation and placement; it is not an approved independent course comparison.
+- Headless software rendering measured roughly 5–6 display FPS here. That is below the 30 FPS strong target on this software renderer. No course-GPU result or input-to-photon measurement exists.
+
+## Next priorities
+
+1. Obtain representative course inputs, the target GPU, minimum FPS, preprocessing rules and comparison baseline. These are acceptance dependencies, not implemented features.
+2. Profile the complete interactive path on real hardware; address measured upload/decode/render bottlenecks while retaining 720p and detail.
+3. Improve contact/geometry and camera handling using actual failing footage. Add a held-out visual regression when replacing scenes or changing masks/depth.
+4. Improve general extraction through externally supplied stronger masks or a separately licensed model, rather than claiming the current GrabCut path handles everything.
+5. Pursue RGB-derived geometry/relighting and harder tiers after the required task passes.
+
+See [architecture](docs/ARCHITECTURE.md), [detailed usage](docs/USAGE.md), [validation](docs/VALIDATION.md), and the [agent starter brief](docs/AGENT_HANDOFF.md). The original [spec.pdf](spec.pdf) and archived notes in `docs/history/` supply background; `HANDOFF.md` and current code describe the shipped state.

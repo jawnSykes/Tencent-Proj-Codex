@@ -1,0 +1,66 @@
+{
+  "scene": "Prepared scene",
+  "scope": "Synthetic stationary-contact diagnostic; not course acceptance or a general alpha-quality score",
+  "referenceNormalized": [
+    0.5,
+    0.91796875
+  ],
+  "sourceDimensions": [
+    384,
+    512
+  ],
+  "samples": 240,
+  "anchorPeakToPeakSourcePixels": [
+    0.4849920000000054,
+    0.0
+  ],
+  "anchorMeanAbsoluteErrorSourcePixels": [
+    0.14173920000000023,
+    0.00012800000001789158
+  ],
+  "anchorMaxAbsoluteErrorSourcePixels": [
+    0.4961280000000059,
+    0.00012800000001789158
+  ],
+  "preparationSeconds": 34.71,
+  "preparation": {
+    "method": "chroma",
+    "implementation": "OpenCV public-component baseline",
+    "opencv": "4.12.0",
+    "numpy": "2.2.6",
+    "temporalWeight": 0.65,
+    "anchorSmoothingSeconds": 0.08,
+    "keyColor": "#0dcc2e",
+    "tolerance": 0.22,
+    "softness": 0.16,
+    "roi": null,
+    "cutsSeconds": [],
+    "background": {
+      "width": 1280,
+      "height": 720,
+      "fps": 30.0,
+      "frames": 240,
+      "duration": 8.0
+    },
+    "object": {
+      "width": 384,
+      "height": 512,
+      "fps": 30.0,
+      "frames": 240,
+      "duration": 8.0
+    },
+    "framesProcessed": 240,
+    "missingMaskFrames": 0,
+    "inputHashes": {
+      "background": "28de543a3f4b88414dd0aa2bf1d68dc307dfd5753bd5acbdbddddf322e5a3c9a",
+      "object": "fd03d70bad805f1a6e01996771e58f2c3797a95287ee6b3d31d481582b48ecb8"
+    },
+    "elapsedSeconds": 34.71,
+    "timingScope": "Offline preparation; excluded from browser runtime measurements.",
+    "assumptions": [
+      "Constant-frame-rate input; object timestamps checked",
+      "Static calibrated destination camera",
+      "Bottom-strip centroid is a contact-anchor heuristic; inspect and correct for the actual object"
+    ]
+  }
+}

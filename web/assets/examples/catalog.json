@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "default": "courtyard-dog",
+  "examples": [
+    {
+      "id": "courtyard-dog",
+      "title": "Courtyard companion",
+      "description": "A walking retriever in a stone courtyard, with a spinning performer in the background.",
+      "motion": "Walking dog",
+      "kind": "real",
+      "manifest": "assets/examples/courtyard-dog/scene.json",
+      "poster": "assets/examples/courtyard-dog/poster.jpg"
+    },
+    {
+      "id": "court-dog",
+      "title": "Enclosure visitor",
+      "description": "A retriever in a steady enclosure view, with a moving elephant and detailed rocks and foliage.",
+      "motion": "Walking dog",
+      "kind": "real",
+      "manifest": "assets/examples/court-dog/scene.json",
+      "poster": "assets/examples/court-dog/poster.jpg"
+    },
+    {
+      "id": "enclosure-camel",
+      "title": "Safari crossing",
+      "description": "A walking camel joins an elephant enclosure with dust, foliage, rocks and layered movement.",
+      "motion": "Walking camel",
+      "kind": "real",
+      "manifest": "assets/examples/enclosure-camel/scene.json",
+      "poster": "assets/examples/enclosure-camel/poster.jpg"
+    },
+    {
+      "id": "enclosure-performer",
+      "title": "An unexpected stage",
+      "description": "An articulated breakdance performance in a detailed outdoor enclosure. Spin, balance and fabric motion.",
+      "motion": "Spinning performer",
+      "kind": "real",
+      "manifest": "assets/examples/enclosure-performer/scene.json",
+      "poster": "assets/examples/enclosure-performer/poster.jpg"
+    },
+    {
+      "id": "garden",
+      "title": "Garden robot",
+      "description": "The original illustrated garden, with a waving, stepping toy and a known-depth post.",
+      "motion": "Wave and step",
+      "kind": "synthetic",
+      "manifest": "assets/demo/scene.json",
+      "poster": "assets/demo/poster.jpg"
+    }
+  ]
+}

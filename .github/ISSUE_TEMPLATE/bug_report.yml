@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a reproducible compositing, playback or setup problem.
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Problem and expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps and example
+      description: Include the example ID or URL, timestamp, movement and settings needed to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser/version, OS, GPU, hardware acceleration, and whether this is interactive or headless/software rendering.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Relevant console error, screenshot or exported timing report. Distinguish visual quality from measured frame rate.

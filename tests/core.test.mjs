@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mergeScene, project, unprojectGround, move, anchorAt, localTime, trajectoryAt, FrameMetrics } from '../web/core.js';
+
+const scene=mergeScene();
+test('ground projection and unprojection agree across the movement plane',()=>{
+  for(const x of [-3,0,3])for(const z of [-5,0,3]){
+    const p=project([x,0,z],scene.camera,scene.output);
+    const q=unprojectGround([p.x/scene.output.width,p.y/scene.output.height],scene.camera,scene.output);
+    assert.ok(Math.abs(q[0]-x)<1e-10);assert.ok(Math.abs(q[1]-z)<1e-10);
+  }
+  assert.equal(project([0,3,10],scene.camera,scene.output),null);
+  assert.equal(unprojectGround([.5,0],scene.camera,scene.output),null);
+});
+test('perspective scale grows toward camera and anchor remains on the ground',()=>{
+  const height=(z)=>project([0,0,z],scene.camera,scene.output).y-project([0,2,z],scene.camera,scene.output).y;
+  assert.ok(height(2)>height(0));assert.ok(height(0)>height(-2));
+  const anchor=project([0,0,0],scene.camera,scene.output);assert.equal(anchor.x,640);assert.equal(anchor.y,360);
+});
+test('WASD speed is frame-rate independent and diagonal movement is normalized',()=>{
+  for(const fps of [24,30,60,144]){
+    let position=[0,0];for(let i=0;i<fps;i++)position=move(position,new Set(['KeyW','KeyD']),1/fps,2,scene.camera);
+    assert.ok(Math.abs(Math.hypot(...position)-2)<1e-10);
+    assert.ok(position[0]>0&&position[1]<0);
+  }
+  assert.ok(move([0,6.7],new Set(['KeyS']),1,4,scene.camera)[1]<=scene.camera.distance-1.25);
+});
+test('trajectory returns exactly to origin, regardless of sampling frequency',()=>{
+  assert.deepEqual(trajectoryAt(0),[0,0]);assert.deepEqual(trajectoryAt(8),[0,0]);
+  assert.deepEqual(trajectoryAt(12),[0,0]);assert.ok(trajectoryAt(2)[0]>0);assert.ok(trajectoryAt(5)[1]<0);
+});
+test('anchors interpolate at video timestamps and clamp outside the track',()=>{
+  const track=[[0,.4,.8],[1,.6,.9],[3,.3,1]];
+  const middle=anchorAt(track,.5,[0,0]);assert.equal(middle[0],.5);assert.ok(Math.abs(middle[1]-.85)<1e-12);assert.deepEqual(anchorAt(track,4,[0,0]),[.3,1]);
+  assert.deepEqual(anchorAt(track,-1,[0,0]),[.4,.8]);assert.deepEqual(anchorAt([],1,[.5,.9]),[.5,.9]);
+});
+test('video time holds final frame by default and loops only when requested',()=>{
+  assert.equal(localTime(5,3),2.999);assert.equal(localTime(5,3,true),2);assert.equal(localTime(-1,3),0);
+  assert.equal(localTime(-1,3,true),2);
+});
+test('manifest rejects unsupported dimensions, invalid depth, and unsorted anchor tracks',()=>{
+  assert.throws(()=>mergeScene({output:{height:600}}),/Output height/);
+  assert.throws(()=>mergeScene({output:{width:1280.5}}),/integers/);
+  assert.throws(()=>mergeScene({occlusion:{near:10,far:2}}),/exceed/);
+  assert.throws(()=>mergeScene({object:{anchors:[[1,.5,.9],[0,.5,.9]]}}),/increasing/);
+  assert.throws(()=>mergeScene({camera:{targetZ:10}}),/behind/);
+  assert.throws(()=>mergeScene({shadow:{direction:[1,0]}}),/Z component/);
+  assert.throws(()=>mergeScene({shadow:{softness:-1}}),/Shadow softness/);
+  const a=mergeScene();a.object.position[0]=42;assert.equal(mergeScene().object.position[0],0);
+});
+test('metrics include stalls, compute percentiles, and bound storage',()=>{
+  const m=new FrameMetrics(5);for(const dt of [10,10,10,10,60,500])m.push(dt,1,2);
+  const r=m.summary();assert.equal(r.frames,5);assert.equal(r.fps,50);assert.equal(r.frameIntervalMs.p95,60);assert.equal(r.stallsOver50ms,1);assert.equal(r.gpuMs.mean,2);
+});

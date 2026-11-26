@@ -10,7 +10,7 @@
   "directories": [".github", "docs", "tests", "tools", "web"],
   "excludedComponents": [
     ".git", ".aws", ".codex", ".agents", ".venv", "venv", "node_modules",
-    "artifacts", "scenes", "dist", "releases", "__pycache__", ".pytest_cache", ".ruff_cache"
+    "artifacts", "scenes", "local-scenes", "dist", "releases", "__pycache__", ".pytest_cache", ".ruff_cache"
   ],
   "skipPatterns": ["*.pyc", "*.log", ".DS_Store", "Thumbs.db"],
   "forbiddenPatterns": [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "credentials.json"]

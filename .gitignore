@@ -1,6 +1,7 @@
 node_modules/
 artifacts/
 scenes/
+web/assets/local-scenes/
 .venv/
 venv/
 dist/

@@ -3,6 +3,7 @@
 ## Unreleased — own static backgrounds
 
 - Added optional `camera.roll` (degrees, ±45, default 0) to the camera model, applied identically in `core.js` and the shader; existing manifests render unchanged.
+- Added an optional, git-ignored local scene library (`web/assets/local-scenes/catalog.json`, kind `local`) merged into the gallery when present; excluded from `npm run build` and the handoff export.
 
 ## Unreleased — handoff cleanup
 

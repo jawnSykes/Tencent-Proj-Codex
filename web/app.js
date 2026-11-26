@@ -52,10 +52,10 @@ function updateControls(){
 function updateSourceLabels(){
   const example=examples.find((item)=>item.id===selectedExampleId);
   const synthetic=state.scene.preparation?.seed===127;
-  $('mode-badge').textContent=state.activeDemo?'SYNTHETIC STUDY':example?.kind==='real'?'REAL FOOTAGE':synthetic?'DEMO VIDEO PAIR':'VIDEO PAIR';
-  $('source-label').textContent=state.activeDemo?'GENERATED SCENE · NO COURSE FOOTAGE':example?.kind==='real'?'REAL VIDEO PAIR · '+example.motion.toUpperCase():synthetic?'SYNTHETIC VIDEO PAIR · KNOWN GEOMETRY':'VIDEO COMPOSITE · LOCAL SOURCES';
+  $('mode-badge').textContent=state.activeDemo?'SYNTHETIC STUDY':example?.kind==='real'?'REAL FOOTAGE':example?.kind==='local'?'LOCAL FOOTAGE':synthetic?'DEMO VIDEO PAIR':'VIDEO PAIR';
+  $('source-label').textContent=state.activeDemo?'GENERATED SCENE · NO COURSE FOOTAGE':example?.kind==='real'?'REAL VIDEO PAIR · '+example.motion.toUpperCase():example?.kind==='local'?'LOCAL BACKGROUND · '+example.motion.toUpperCase():synthetic?'SYNTHETIC VIDEO PAIR · KNOWN GEOMETRY':'VIDEO COMPOSITE · LOCAL SOURCES';
   $('example-description').textContent=example?.description||(state.activeDemo?'Animated garden study. Use WASD while the toy waves and steps.':'Your local video pair. Source animation plays independently of WASD movement.');
-  $('source-credits').hidden=example?.kind!=='real';
+  $('source-credits').hidden=!['real','local'].includes(example?.kind);
   document.querySelectorAll('[data-example]').forEach((button)=>{const active=button.dataset.example===selectedExampleId;button.classList.toggle('selected',active);button.setAttribute('aria-pressed',String(active));});
   $('background-name').textContent=pair.items.background?.name||'Generated garden';
   $('object-name').textContent=pair.items.object?.name||'Animated toy · green screen';
@@ -171,7 +171,7 @@ async function initializeExamples(){
     const image=document.createElement('img');image.src=item.poster;image.alt='';image.loading='lazy';
     const copy=document.createElement('span');copy.className='example-copy';
     const title=document.createElement('strong');title.textContent=item.title;
-    const detail=document.createElement('small');detail.textContent=item.kind==='real'?`REAL FOOTAGE · ${item.motion}`:'SYNTHETIC · Wave & step';
+    const detail=document.createElement('small');detail.textContent=item.kind==='real'?`REAL FOOTAGE · ${item.motion}`:item.kind==='local'?`LOCAL · ${item.motion}`:'SYNTHETIC · Wave & step';
     copy.append(title,detail);button.append(image,copy);button.onclick=()=>withBusy(()=>loadExample(item.id));library.append(button);
   }
   $('library-count').textContent=`${examples.length} pairs · animated foregrounds`;

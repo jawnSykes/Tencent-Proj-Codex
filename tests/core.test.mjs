@@ -37,6 +37,25 @@ test('camera roll keeps projection invertible and rotates the image about its ce
   assert.throws(()=>mergeScene({camera:{roll:60}}),/Camera roll/);
   assert.throws(()=>mergeScene({camera:{roll:'5'}}),/Camera roll/);
 });
+test('explicit camera pitch overrides the look-at pitch and may look above the horizon',()=>{
+  const lookAt=Math.atan2(scene.camera.height,scene.camera.distance-scene.camera.targetZ)*180/Math.PI;
+  const same=project([1,0.4,-2],{...scene.camera,pitch:lookAt},scene.output),base=project([1,0.4,-2],scene.camera,scene.output);
+  for(const key of ['x','y','depth'])assert.ok(Math.abs(same[key]-base[key])<1e-9);
+  for(const pitch of [-5.9,0,12])for(const roll of [0,-3]){
+    const camera={...scene.camera,pitch,roll};
+    for(const [x,z] of [[0,4],[2,0],[-3,-8]]){
+      const p=project([x,0,z],camera,scene.output);
+      const q=unprojectGround([p.x/scene.output.width,p.y/scene.output.height],camera,scene.output);
+      assert.ok(Math.abs(q[0]-x)<1e-9&&Math.abs(q[1]-z)<1e-9,`round trip at pitch ${pitch} roll ${roll}`);
+    }
+  }
+  // Looking up 5.9 degrees puts the horizon below the image centre; rays above it miss the ground.
+  const camera={...scene.camera,pitch:-5.9};
+  const far=project([0,0,scene.camera.distance-1e6],camera,scene.output);
+  assert.ok(far.y>scene.output.height/2);assert.equal(unprojectGround([.5,.5],camera,scene.output),null);
+  assert.throws(()=>mergeScene({camera:{pitch:95}}),/Camera pitch/);assert.equal(mergeScene().camera.pitch,undefined);
+  assert.equal(mergeScene({camera:{pitch:-5.9}}).camera.pitch,-5.9);
+});
 test('WASD speed is frame-rate independent and diagonal movement is normalized',()=>{
   for(const fps of [24,30,60,144]){
     let position=[0,0];for(let i=0;i<fps;i++)position=move(position,new Set(['KeyW','KeyD']),1/fps,2,scene.camera);

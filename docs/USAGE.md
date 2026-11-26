@@ -114,7 +114,7 @@ In the app, choose **Load scene bundle** and select `scene.json` **and every ref
 
 `web/assets/demo/scene.json` is a complete example. Omitted fields use defaults in `web/core.js`. The important conventions are:
 
-- `camera`: `height`, `distance`, `targetZ`, vertical `fov` in degrees. Position is `(0, height, distance)`, looking at `(0, 0, targetZ)`. Optional `roll` (degrees, default 0, range ±45) rotates the camera about its optical axis; positive roll raises the camera's right side, so level ground lines descend toward image right. It is set in the manifest only.
+- `camera`: `height`, `distance`, `targetZ`, vertical `fov` in degrees. Position is `(0, height, distance)`, looking at `(0, 0, targetZ)`. Optional `roll` (degrees, default 0, range ±45) rotates the camera about its optical axis; positive roll raises the camera's right side, so level ground lines descend toward image right. Optional `pitch` (degrees below the horizon, range -45 to 89; negative looks up) replaces the look-at pitch, so cameras level with or tilted above the horizon can be described; `targetZ` then no longer affects the view. Both are set in the manifest only.
 - `object.position`: `[x, z]` on ground `y=0`. `height` is physical foreground height; `referenceHeight` is its fraction of the full source frame. The source frame aspect ratio is preserved.
 - `object.anchor`: `[u,v]` in the full source frame. `anchors`: sorted `[seconds,u,v]` samples; interpolation uses the object video's presented timestamp.
 - `extraction`: `chroma`, `mask`, or `alpha`. `media` references `background`, `object`, and optionally `mask` and `depth`.

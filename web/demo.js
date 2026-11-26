@@ -1,4 +1,4 @@
-import { project } from './core.js';
+import { cameraBasis, project } from './core.js';
 import { muxWebM } from './webm.js';
 
 const canvas=(w,h)=>{ const c=document.createElement('canvas'); c.width=w;c.height=h;return c; };
@@ -54,11 +54,11 @@ export class DemoSources {
       c.fillStyle=g;c.fillRect(x-w/2,ty,w,y-ty);c.fillStyle='#b8b493';c.fillRect(x-w*.6,ty-5,w*1.2,7);
       // A vertical plane's axial depth varies with screen y; encode each scanline accordingly.
       const h=scene.camera.height,distance=scene.camera.distance;
-      const pitch=Math.atan2(h,distance-scene.camera.targetZ);
+      const {sin,cos}=cameraBasis(scene.camera);
       const f=scene.output.height/(2*Math.tan(scene.camera.fov*Math.PI/360));
       for(let py=Math.max(0,Math.floor(ty-5));py<Math.min(720,Math.ceil(y));py++) {
         const dy=(scene.output.height/2-py/scaleY)/f;
-        const depth=(1.25-distance)/(-dy*Math.sin(pitch)-Math.cos(pitch));
+        const depth=(1.25-distance)/(-dy*sin-cos);
         const value=Math.round(Math.max(0,Math.min(1,(depth-scene.occlusion.near)/(scene.occlusion.far-scene.occlusion.near)))*255);
         d.fillStyle=`rgb(${value},${value},${value})`;d.fillRect(x-w*.6,py,w*1.2,1);
       }

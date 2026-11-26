@@ -70,6 +70,31 @@ try{
   }
   assert.ok(rollResults.samples.some((s)=>s.shift>25),'roll test needs a measurable shift');assert.equal(rollResults.glError,0);
   console.log('PASS shader camera roll matches core.js projection',rollResults.samples);
+  // An explicit pitch (including looking above the horizon) must reach the shader the same way.
+  const pitchResults=await page.evaluate(async()=>{
+    const {Renderer}=await import('/renderer.js');const {mergeScene,project}=await import('/core.js');
+    const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;const renderer=new Renderer(canvas);
+    const make=(w,h,color)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,w,h);return c;};
+    const background=make(1280,720,'#303030'),object=make(32,64,'red');
+    const samples=[];
+    for(const [pitch,roll] of [[-5.9,0],[-5.9,7],[3,0],[12,-4]]){
+      const scene=mergeScene({camera:{pitch,roll},extraction:'alpha',object:{anchor:[.5,1],referenceHeight:1,height:2},shadow:{opacity:0},occlusion:{enabled:false}});
+      renderer.draw(scene,{background,object},{position:[1,-20],anchor:[.5,1],objectAspect:.5,grid:false,viewMode:2});
+      const lookAt={...scene.camera};delete lookAt.pitch;
+      for(const h of [.3,1,1.7]){
+        const p=project([1,h,-20],scene.camera,scene.output),q=project([1,h,-20],lookAt,scene.output);
+        const inside=q&&q.y>=0&&q.y<720;
+        samples.push({pitch,roll,h,at:renderer.readPixel(Math.round(p.x),Math.round(p.y))[0],lookAt:inside?renderer.readPixel(Math.round(q.x),Math.round(q.y))[0]:null,shift:Math.abs(p.y-q.y)});
+      }
+    }
+    return {samples,glError:renderer.gl.getError()};
+  });
+  for(const s of pitchResults.samples){
+    assert.ok(s.at>240,`object pixel missing at pitch ${s.pitch}: ${JSON.stringify(s)}`);
+    if(s.shift>40&&s.lookAt!==null)assert.ok(s.lookAt<10,`object drawn at the look-at pitch position: ${JSON.stringify(s)}`);
+  }
+  assert.ok(pitchResults.samples.every((s)=>s.shift>40),'pitch test needs a measurable shift');assert.equal(pitchResults.glError,0);
+  console.log('PASS shader explicit camera pitch matches core.js projection',pitchResults.samples.length,'samples');
 
   // Load actual browser-decoded videos, including a synchronized diagnostic depth stream.
   await page.goto(`${base}/?demo-video`);await page.waitForFunction(()=>window.grounded&&!window.grounded.state.busy&&!window.grounded.state.activeDemo,{timeout:30000});

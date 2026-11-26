@@ -42,6 +42,7 @@ export function validateScene(s) {
   finite(s.camera.height, 'Camera height', 0.1, 100); finite(s.camera.distance, 'Camera distance', 0.5, 1000);
   finite(s.camera.targetZ, 'Camera target', -100, 100); finite(s.camera.fov, 'Field of view', 10, 120);
   finite(s.camera.roll, 'Camera roll', -45, 45);
+  if (hasPitch(s.camera)) finite(s.camera.pitch, 'Camera pitch', -45, 89);
   if (s.camera.distance <= s.camera.targetZ) throw new Error('Camera must be behind its ground target.');
   finite(s.object.height, 'Object height', 0.05, 20); finite(s.object.speed, 'Movement speed', 0, 20);
   finite(s.object.referenceHeight, 'Object reference height', 0.01, 1);
@@ -74,15 +75,22 @@ export function validateScene(s) {
   return s;
 }
 
-// Pitch from the look-at target, plus an optional roll about the optical axis (degrees).
+// Pitch from the look-at target, unless an explicit `pitch` (degrees below the horizon; negative looks up)
+// is given, plus an optional roll about the optical axis (degrees).
 // Positive roll raises the camera's right side, so level ground lines descend toward image right.
 // Roll rotates screen offsets only; ray depth along the optical axis is unchanged.
 export function cameraBasis(camera) {
+  const roll = (camera.roll || 0) * Math.PI / 180;
+  const rollBasis = { rollSin: Math.sin(roll), rollCos: Math.cos(roll) };
+  if (hasPitch(camera)) {
+    const pitch = camera.pitch * Math.PI / 180;
+    return { sin: Math.sin(pitch), cos: Math.cos(pitch), ...rollBasis };
+  }
   const dz = camera.distance - camera.targetZ;
   const length = Math.hypot(camera.height, dz);
-  const roll = (camera.roll || 0) * Math.PI / 180;
-  return { sin: camera.height / length, cos: dz / length, rollSin: Math.sin(roll), rollCos: Math.cos(roll) };
+  return { sin: camera.height / length, cos: dz / length, ...rollBasis };
 }
+const hasPitch = (camera) => camera.pitch !== undefined && camera.pitch !== null;
 
 export function project(point, camera, output) {
   const { sin, cos, rollSin, rollCos } = cameraBasis(camera);

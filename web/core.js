@@ -2,7 +2,7 @@ export const DEFAULT_SCENE = {
   version: 1,
   name: 'Garden study',
   output: { width: 1280, height: 720 },
-  camera: { height: 3, distance: 8, targetZ: 0, fov: 45 },
+  camera: { height: 3, distance: 8, targetZ: 0, fov: 45, roll: 0 },
   object: { height: 1.9, anchor: [0.5, 0.92], referenceHeight: 0.82, position: [0, 0], speed: 1.8, anchors: [] },
   key: { color: [0.05, 0.8, 0.18], tolerance: 0.22, softness: 0.16, spill: 0.85 },
   shadow: { opacity: 0.72, radius: 0.35, direction: [0.85, -0.5], softness: 0.035 },
@@ -41,6 +41,7 @@ export function validateScene(s) {
   if (!Number.isInteger(s.output.width) || !Number.isInteger(s.output.height)) throw new Error('Output dimensions must be integers.');
   finite(s.camera.height, 'Camera height', 0.1, 100); finite(s.camera.distance, 'Camera distance', 0.5, 1000);
   finite(s.camera.targetZ, 'Camera target', -100, 100); finite(s.camera.fov, 'Field of view', 10, 120);
+  finite(s.camera.roll, 'Camera roll', -45, 45);
   if (s.camera.distance <= s.camera.targetZ) throw new Error('Camera must be behind its ground target.');
   finite(s.object.height, 'Object height', 0.05, 20); finite(s.object.speed, 'Movement speed', 0, 20);
   finite(s.object.referenceHeight, 'Object reference height', 0.01, 1);
@@ -73,27 +74,33 @@ export function validateScene(s) {
   return s;
 }
 
+// Pitch from the look-at target, plus an optional roll about the optical axis (degrees).
+// Positive roll raises the camera's right side, so level ground lines descend toward image right.
+// Roll rotates screen offsets only; ray depth along the optical axis is unchanged.
 export function cameraBasis(camera) {
   const dz = camera.distance - camera.targetZ;
   const length = Math.hypot(camera.height, dz);
-  return { sin: camera.height / length, cos: dz / length };
+  const roll = (camera.roll || 0) * Math.PI / 180;
+  return { sin: camera.height / length, cos: dz / length, rollSin: Math.sin(roll), rollCos: Math.cos(roll) };
 }
 
 export function project(point, camera, output) {
-  const { sin, cos } = cameraBasis(camera);
+  const { sin, cos, rollSin, rollCos } = cameraBasis(camera);
   const rel = [point[0], point[1] - camera.height, point[2] - camera.distance];
   const depth = -sin * rel[1] - cos * rel[2];
   if (depth <= 0.05) return null;
   const focal = output.height / (2 * Math.tan(camera.fov * Math.PI / 360));
-  return { x: output.width / 2 + focal * rel[0] / depth,
-    y: output.height / 2 - focal * (cos * rel[1] - sin * rel[2]) / depth, depth };
+  const ux = rel[0] / depth, uy = (cos * rel[1] - sin * rel[2]) / depth;
+  return { x: output.width / 2 + focal * (rollCos * ux + rollSin * uy),
+    y: output.height / 2 - focal * (rollCos * uy - rollSin * ux), depth };
 }
 
 export function unprojectGround(uv, camera, output) {
-  const { sin, cos } = cameraBasis(camera);
+  const { sin, cos, rollSin, rollCos } = cameraBasis(camera);
   const focal = output.height / (2 * Math.tan(camera.fov * Math.PI / 360));
-  const dx = (uv[0] * output.width - output.width / 2) / focal;
-  const dy = (output.height / 2 - uv[1] * output.height) / focal;
+  const sx = (uv[0] * output.width - output.width / 2) / focal;
+  const sy = (output.height / 2 - uv[1] * output.height) / focal;
+  const dx = rollCos * sx - rollSin * sy, dy = rollSin * sx + rollCos * sy;
   const ray = [dx, dy * cos - sin, -dy * sin - cos];
   if (ray[1] >= -0.00001) return null;
   const t = -camera.height / ray[1];

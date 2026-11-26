@@ -25,7 +25,7 @@ flowchart LR
 
 ## Geometry and compositing
 
-The camera is at `(0, height, distance)`, looking at `(0, 0, targetZ)`. Ground is `y=0`; the movable object position is `[x,z]`. Height, speed, depth and shadow settings share consistent scene units.
+The camera is at `(0, height, distance)`, looking at `(0, 0, targetZ)`. An optional `roll` rotates screen offsets about the image centre before rays are built (identically in `core.js` and the shader); optical depth is unchanged, so depth layers stay valid. Ground is `y=0`; the movable object position is `[x,z]`. Height, speed, depth and shadow settings share consistent scene units.
 
 `web/renderer.js` draws a fullscreen quad. Each fragment forms a camera ray and intersects the object's upright billboard plane. World coordinates map into source UV using source aspect ratio, physical height, reference foreground height and the current contact anchor. This keeps the source animation intact while perspective scale changes with ground position.
 

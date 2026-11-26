@@ -46,6 +46,31 @@ try{
   assert.ok(Math.abs(pixelResults.masked[0]-48)<3);assert.ok(pixelResults.linear[0]>pixelResults.baseline[0]+20);
   assert.equal(pixelResults.glError,0);console.log('PASS shader depth ordering, masks, and linear-light blending',pixelResults);
 
+  // The shader's rolled camera rays must land where core.js projects: a thin upright object in Alpha view.
+  const rollResults=await page.evaluate(async()=>{
+    const {Renderer}=await import('/renderer.js');const {mergeScene,project}=await import('/core.js');
+    const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;const renderer=new Renderer(canvas);
+    const make=(w,h,color)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,w,h);return c;};
+    const background=make(1280,720,'#303030'),object=make(16,64,'red');
+    const samples=[];
+    for(const roll of [0,12,-18]){
+      const scene=mergeScene({camera:{roll},extraction:'alpha',object:{anchor:[.5,1],referenceHeight:1,height:2},shadow:{opacity:0}});
+      const state={position:[2,0],anchor:[.5,1],objectAspect:.1,grid:false,viewMode:2};
+      renderer.draw(scene,{background,object},state);
+      for(const h of [.3,1,1.7]){
+        const p=project([2,h,0],scene.camera,scene.output),q=project([2,h,0],{...scene.camera,roll:0},scene.output);
+        samples.push({roll,h,at:renderer.readPixel(Math.round(p.x),Math.round(p.y))[0],unrolled:renderer.readPixel(Math.round(q.x),Math.round(q.y))[0],shift:Math.abs(p.x-q.x)});
+      }
+    }
+    return {samples,glError:renderer.gl.getError()};
+  });
+  for(const s of rollResults.samples){
+    assert.ok(s.at>240,`object pixel missing at roll ${s.roll}: ${JSON.stringify(s)}`);
+    if(s.shift>25)assert.ok(s.unrolled<10,`object drawn at the unrolled position: ${JSON.stringify(s)}`);
+  }
+  assert.ok(rollResults.samples.some((s)=>s.shift>25),'roll test needs a measurable shift');assert.equal(rollResults.glError,0);
+  console.log('PASS shader camera roll matches core.js projection',rollResults.samples);
+
   // Load actual browser-decoded videos, including a synchronized diagnostic depth stream.
   await page.goto(`${base}/?demo-video`);await page.waitForFunction(()=>window.grounded&&!window.grounded.state.busy&&!window.grounded.state.activeDemo,{timeout:30000});
   await page.evaluate(()=>window.grounded.renderAt(.8));

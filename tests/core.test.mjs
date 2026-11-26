@@ -17,6 +17,26 @@ test('perspective scale grows toward camera and anchor remains on the ground',()
   assert.ok(height(2)>height(0));assert.ok(height(0)>height(-2));
   const anchor=project([0,0,0],scene.camera,scene.output);assert.equal(anchor.x,640);assert.equal(anchor.y,360);
 });
+test('camera roll keeps projection invertible and rotates the image about its centre',()=>{
+  const rolled=(roll)=>({...scene.camera,roll});
+  for(const roll of [-20,-2.5,7.5,30])for(const x of [-3,0,3])for(const z of [-5,0,3]){
+    const p=project([x,0,z],rolled(roll),scene.output);
+    const q=unprojectGround([p.x/scene.output.width,p.y/scene.output.height],rolled(roll),scene.output);
+    assert.ok(Math.abs(q[0]-x)<1e-9&&Math.abs(q[1]-z)<1e-9,`round trip at roll ${roll}`);
+    // Roll rotates screen offsets only: radius from the image centre and optical depth are preserved.
+    const p0=project([x,0,z],scene.camera,scene.output),c=[scene.output.width/2,scene.output.height/2];
+    assert.ok(Math.abs(Math.hypot(p.x-c[0],p.y-c[1])-Math.hypot(p0.x-c[0],p0.y-c[1]))<1e-9);
+    assert.ok(Math.abs(p.depth-p0.depth)<1e-12);
+  }
+  // Positive roll raises the camera's right side: a level ground line descends toward image right.
+  const left=project([-3,0,0],rolled(10),scene.output),right=project([3,0,0],rolled(10),scene.output);
+  assert.ok(right.y>left.y);
+  const base=project([2,0.5,-1],scene.camera,scene.output),zero=project([2,0.5,-1],rolled(0),scene.output);
+  assert.deepEqual(zero,base);assert.equal(mergeScene().camera.roll,0);
+  assert.deepEqual(project([2,0.5,-1],(({roll,...c})=>c)(scene.camera),scene.output),base,'manifests without roll are unchanged');
+  assert.throws(()=>mergeScene({camera:{roll:60}}),/Camera roll/);
+  assert.throws(()=>mergeScene({camera:{roll:'5'}}),/Camera roll/);
+});
 test('WASD speed is frame-rate independent and diagonal movement is normalized',()=>{
   for(const fps of [24,30,60,144]){
     let position=[0,0];for(let i=0;i<fps;i++)position=move(position,new Set(['KeyW','KeyD']),1/fps,2,scene.camera);

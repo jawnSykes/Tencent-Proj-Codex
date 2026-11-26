@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — own static backgrounds
+
+- Added optional `camera.roll` (degrees, ±45, default 0) to the camera model, applied identically in `core.js` and the shader; existing manifests render unchanged.
+
 ## Unreleased — handoff cleanup
 
 - Added human/agent handoff, architecture, validation, contributor and GitHub shipping documentation.

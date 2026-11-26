@@ -13,6 +13,7 @@ uniform sampler2D backgroundTexture, objectTexture, maskTexture, depthTexture;
 uniform vec2 resolution, objectPosition, anchor, shadowDirection;
 uniform vec3 keyColor;
 uniform vec4 camera; // height, distance, sin(pitch), cos(pitch)
+uniform vec2 cameraRoll; // cos(roll), sin(roll); matches core.js unprojectGround
 uniform float focal, objectHeight, objectAspect, tolerance, softness, spill;
 uniform float shadowOpacity, shadowRadius, shadowSoftness, exposure, warmth, depthNear, depthFar, depthSoftness;
 uniform int extraction, viewMode;
@@ -67,8 +68,10 @@ void main() {
   vec2 screen = vec2(uv.x, 1.-uv.y);
   vec3 bg = texture(backgroundTexture,screen).rgb;
   vec3 color = linearize(bg);
-  float dx=(screen.x*resolution.x-resolution.x*.5)/focal;
-  float dy=(resolution.y*.5-screen.y*resolution.y)/focal;
+  float sx=(screen.x*resolution.x-resolution.x*.5)/focal;
+  float sy=(resolution.y*.5-screen.y*resolution.y)/focal;
+  float dx=cameraRoll.x*sx-cameraRoll.y*sy;
+  float dy=cameraRoll.y*sx+cameraRoll.x*sy;
   vec3 origin=vec3(0.,camera.x,camera.y);
   vec3 ray=vec3(dx,dy*camera.w-camera.z,-dy*camera.z-camera.w);
   float sceneDepth=mix(depthNear,depthFar,texture(depthTexture,screen).r);
@@ -180,8 +183,9 @@ export class Renderer {
     gl.uniform2f(this.location('resolution'),this.canvas.width,this.canvas.height);
     gl.uniform2fv(this.location('objectPosition'),state.position); gl.uniform2fv(this.location('anchor'),state.anchor);
     gl.uniform3fv(this.location('keyColor'),scene.key.color);
-    const {sin,cos}=cameraBasis(scene.camera);
+    const {sin,cos,rollSin,rollCos}=cameraBasis(scene.camera);
     gl.uniform4f(this.location('camera'),scene.camera.height,scene.camera.distance,sin,cos);
+    gl.uniform2f(this.location('cameraRoll'),rollCos,rollSin);
     f('focal',this.canvas.height/(2*Math.tan(scene.camera.fov*Math.PI/360)));
     f('objectHeight',scene.object.height/scene.object.referenceHeight); f('objectAspect',state.objectAspect);
     for(const name of ['tolerance','softness','spill']) f(name,scene.key[name]);

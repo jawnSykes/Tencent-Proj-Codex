@@ -9,11 +9,14 @@ try{
   browser=await launchBrowser();const page=await browser.newPage({viewport:{width:1500,height:1350}});const errors=[];
   page.on('pageerror',(error)=>errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}`);
-  await page.waitForFunction(()=>window.grounded?.examples.length===5&&!window.grounded.state.busy&&!window.grounded.state.activeDemo,{timeout:40000});
-  assert.equal(await page.locator('[data-example]').count(),5);
+  // An optional, git-ignored local scene library may add entries; the five bundled examples must always be there.
+  await page.waitForFunction(()=>window.grounded?.examples.filter((item)=>item.kind!=='local').length===5&&!window.grounded.state.busy&&!window.grounded.state.activeDemo,{timeout:40000});
+  assert.equal(await page.locator('[data-example]').count(),await page.evaluate(()=>window.grounded.examples.length));
   assert.match(await page.locator('#mode-badge').textContent(),/REAL FOOTAGE/);
   assert.equal(new URL(page.url()).searchParams.get('example'),'courtyard-dog');
-  const entries=await page.evaluate(()=>window.grounded.examples);
+  const all=await page.evaluate(()=>window.grounded.examples);
+  // Any local scene goes first: the reload check below expects the last bundled selection to be restored.
+  const entries=[...all.filter((item)=>item.kind==='local').slice(0,1),...all.filter((item)=>item.kind!=='local')];
   const results=[];await mkdir('artifacts/examples',{recursive:true});
   for(const entry of entries){
     await page.locator(`[data-example="${entry.id}"]`).click();
@@ -34,6 +37,7 @@ try{
       assert.ok(Math.abs(result.after.object.currentTime-result.after.mask.currentTime)<.2);
       assert.equal(await page.locator('#source-credits').isVisible(),true);
     }
+    if(entry.kind==='local')assert.match(await page.locator('#mode-badge').textContent(),/LOCAL FOOTAGE/);
     assert.match(await page.locator('#motion-state').textContent(),/paused/);
     await page.screenshot({path:`artifacts/examples/${entry.id}-tested.png`,fullPage:true});
     results.push({id:entry.id,...result});console.log(`PASS ${entry.title}: decoded foreground animation, mask sync, loop and selection`);

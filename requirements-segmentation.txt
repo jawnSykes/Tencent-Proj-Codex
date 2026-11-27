@@ -1,0 +1,16 @@
+# Optional: tools/segment_sam2.py (SAM 2 foreground masks for prepare.py --method mask).
+# Not needed for the app, tests or ordinary media preparation. Python 3.12. A GPU is recommended
+# (docs/CLUSTER.md); CPU works for short clips.
+#
+# SAM 2's build needs torch already installed (its pyproject lists torch as a build requirement) and
+# would otherwise fetch a second copy of torch into an isolated build env. Install in this order:
+#   pip install setuptools wheel torch==2.15.0 torchvision==0.29.2 --extra-index-url https://download.pytorch.org/whl/cpu
+#   SAM2_BUILD_CUDA=0 pip install --no-build-isolation -r requirements-segmentation.txt
+# SAM2_BUILD_CUDA=0 skips SAM 2's optional CUDA extension (mask hole-filling post-processing only).
+-r requirements-media.txt
+torch==2.15.0
+torchvision==0.29.2
+huggingface_hub==2.4.0
+# SAM 2 (Apache-2.0 code and checkpoints). Weights (facebook/sam2.1-hiera-*) download from the
+# Hugging Face Hub on first use and are never bundled.
+SAM-2 @ git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4

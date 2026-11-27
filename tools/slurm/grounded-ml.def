@@ -1,0 +1,39 @@
+# Apptainer image for Grounded's offline model tools: Python 3.12, CUDA torch (also runs on CPU), SAM 2
+# (requirements-segmentation.txt) and MoGe-2 (requirements-calibration.txt). It holds the environment only. Code,
+# media, outputs and weights stay outside and are bind-mounted by the jobs (tools/slurm/common.sh), so a code
+# change needs no rebuild; a requirements change does.
+# Build on the cluster: sbatch tools/slurm/build_image.sbatch (docs/CLUSTER.md).
+Bootstrap: docker
+From: ubuntu:24.04
+
+%files
+    requirements.txt /opt/req/requirements.txt
+    requirements-media.txt /opt/req/requirements-media.txt
+    requirements-calibration.txt /opt/req/requirements-calibration.txt
+    requirements-segmentation.txt /opt/req/requirements-segmentation.txt
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y --no-install-recommends python3.12 python3.12-venv python3.12-dev build-essential git \
+        ca-certificates libgl1 libglib2.0-0
+    rm -rf /var/lib/apt/lists/*
+    # Internal venv only because Ubuntu 24.04 blocks system-wide pip (PEP 668); nobody activates it.
+    python3.12 -m venv /opt/venv
+    /opt/venv/bin/pip install --no-cache-dir --upgrade pip setuptools wheel
+    # CUDA torch first; the requirement files pin the same versions, so pip keeps this build. Pick the wheel index
+    # (cu126 / cu128 / cu132 ...) that the cluster's NVIDIA driver supports (nvidia-smi on a GPU node), then rebuild.
+    /opt/venv/bin/pip install --no-cache-dir torch==2.15.0 torchvision==0.29.2 \
+        --index-url https://download.pytorch.org/whl/cu132
+    # SAM 2 builds against the installed torch; its optional CUDA extension is skipped (post-processing only).
+    SAM2_BUILD_CUDA=0 /opt/venv/bin/pip install --no-cache-dir --no-build-isolation \
+        -r /opt/req/requirements-segmentation.txt -r /opt/req/requirements-calibration.txt
+    /opt/venv/bin/pip freeze > /opt/req/pip-freeze.txt
+    date -u +%Y-%m-%dT%H:%M:%SZ > /opt/req/built-at.txt
+
+%environment
+    export PATH=/opt/venv/bin:$PATH
+    export PYTHONUNBUFFERED=1
+
+%test
+    /opt/venv/bin/python -c "import torch, torchvision, cv2, imageio_ffmpeg, sam2, moge, huggingface_hub; from sam2.sam2_video_predictor import SAM2VideoPredictor; print('torch', torch.__version__, '| opencv', cv2.__version__)"

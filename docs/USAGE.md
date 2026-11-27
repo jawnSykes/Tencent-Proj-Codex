@@ -86,6 +86,14 @@ python tools/prepare.py \
 
 The ROI must contain the object and leave known background outside it. OpenCV GrabCut is initialized from that selection; subsequent frames use optical-flow-warped mask seeds. This baseline works best with a separable object and moderate motion. It is not a replacement for a strong learned video segmentation model on difficult footage.
 
+To generate a mask with SAM 2 (optional; `requirements-segmentation.txt`, GPU recommended, cluster flow in [CLUSTER.md](CLUSTER.md)), prompt one frame with a box and/or points in source pixels:
+
+```sh
+python tools/segment_sam2.py --object object.mp4 --box 120 40 300 500 [--point 260 300] --output scenes/masks/object-mask.webm
+```
+
+SAM 2's video predictor tracks the object through the clip and writes a grayscale VP8 WebM whose size, FPS and frame count match the object. Next to it, `object-mask.json` records the model, the prompt, per-frame mask area, and the frames to review (empty masks and sudden area jumps). The mask is model output: check those frames, and the feet especially, before relying on the contact anchor. `tools/compare_masks.py compare` scores a mask against a reference mask (IoU and contact-anchor drift, with PNG overlays).
+
 To import masks produced by SAM 2 or another external segmentation tool, provide a grayscale video matching the object's dimensions, FPS, and frame count:
 
 ```sh

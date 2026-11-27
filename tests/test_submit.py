@@ -1,0 +1,104 @@
+"""Pure helpers and dry-run output of tools/slurm/submit.py (stdlib; no Slurm, OpenCV or GPU needed)."""
+import contextlib
+import io
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "slurm"))
+import submit  # noqa: E402
+from clips import VALIDATION  # noqa: E402
+
+INFO = {"frames": 60, "fps": 24.0, "width": 960, "height": 720}
+
+
+class HelperTests(unittest.TestCase):
+    def test_slurm_time_formats(self):
+        self.assertEqual(submit.slurm_seconds("30"), 1800)
+        self.assertEqual(submit.slurm_seconds("10:30"), 630)
+        self.assertEqual(submit.slurm_seconds("2:00:00"), 7200)
+        self.assertEqual(submit.slurm_seconds("1-12"), 129600)
+        self.assertEqual(submit.slurm_seconds("2-00:30:00"), 174600)
+        self.assertIsNone(submit.slurm_seconds("infinite"))
+
+    def test_hms_rounds_up_to_the_minute(self):
+        self.assertEqual(submit.hms(61), "00:02:00")
+        self.assertEqual(submit.hms(3600), "01:00:00")
+
+    def test_resources_floor_margin_and_partition_clamp(self):
+        self.assertEqual(submit.resources(10, 1.2, None), (submit.MIN_TIME_S, 3, False))
+        long = 10 * 3600
+        self.assertEqual(submit.resources(long, 4, None)[0], submit.SETUP_S + submit.MARGIN * long)
+        self.assertEqual(submit.resources(long, 4, 7200), (7200, 8, True))
+
+    def test_segment_estimate_scales_with_frames_and_model(self):
+        small, mem_small = submit.segment_estimate(INFO, "small", "cuda", False)
+        large, _ = submit.segment_estimate(INFO, "large", "cuda", False)
+        cpu, _ = submit.segment_estimate(INFO, "large", "cpu", False)
+        double, mem_double = submit.segment_estimate(dict(INFO, frames=120), "small", "cuda", False)
+        self.assertLess(small, large)
+        self.assertLess(large, cpu)
+        self.assertAlmostEqual(double, 2 * small)
+        self.assertGreater(mem_double, mem_small)
+
+    def test_env_for_validation_clip_prompts_from_the_manual_mask(self):
+        a = submit.parse(["segment", "--clip", "dog", "--size", "small"])
+        env = submit.segment_env(a, "dog")
+        self.assertEqual(env["OBJECT"], VALIDATION["dog"]["object"])
+        self.assertEqual(env["BOX_FROM_MASK"], VALIDATION["dog"]["reference"])
+        self.assertEqual(env["CHECKPOINT"], "facebook/sam2.1-hiera-small")
+        self.assertNotIn("PROMPT_ARGS", env)
+
+    def test_env_for_own_clip_carries_the_prompt(self):
+        a = submit.parse(["segment", "--object", "clips/me.webm", "--box", "10", "20", "30", "40",
+                          "--point", "15", "25", "--negative-point", "1", "2"])
+        env = submit.segment_env(a)
+        self.assertEqual(env["PROMPT_ARGS"], "--box 10 20 30 40 --point 15 25 --negative-point 1 2")
+        self.assertEqual(env["NAME"], "me")
+
+    def test_argument_errors(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            for argv in (["segment", "--object", "x.webm"],                       # no prompt
+                         ["all", "--object", "x.webm", "--box", "1", "1", "5", "5"],  # own clip has no reference
+                         ["segment", "--clip", "dog", "--object", "x.webm", "--point", "1", "1"]):
+                with self.assertRaises(SystemExit):
+                    submit.parse(argv)
+
+    def test_sbatch_args_after_double_dash(self):
+        a = submit.parse(["validate", "--", "--partition=gpu", "--qos=short"])
+        self.assertEqual(a.sbatch_args, ["--partition=gpu", "--qos=short"])
+
+
+class DryRunTests(unittest.TestCase):
+    def run_dry(self, argv):
+        out = io.StringIO()
+        with mock.patch.object(submit, "clip_info", return_value=INFO), \
+                mock.patch.object(submit, "partition_limit_s", return_value=None), \
+                mock.patch.object(submit.subprocess, "run", side_effect=AssertionError("dry run must not submit")), \
+                contextlib.redirect_stdout(out):
+            submit.main(argv)
+        return out.getvalue()
+
+    def test_all_chains_validate_after_every_segment_job(self):
+        text = self.run_dry(["all", "--dry-run"])
+        lines = [ln for ln in text.splitlines() if "sbatch --parsable" in ln]
+        self.assertEqual(len(lines), len(VALIDATION) + 1)
+        self.assertTrue(all("--gres=gpu:1" in ln and "segment.sbatch" in ln for ln in lines[:-1]))
+        self.assertIn("validate.sbatch", lines[-1])
+        self.assertNotIn("--gres", lines[-1])
+        deps = ":".join(f"<segment {name} (large)>" for name in VALIDATION)
+        self.assertIn(f"--dependency=afterok:{deps}", lines[-1].replace("'", ""))
+        self.assertIn("nothing submitted", text)
+
+    def test_cpu_segment_requests_no_gpu(self):
+        text = self.run_dry(["segment", "--clip", "dog", "--device", "cpu", "--dry-run", "--", "--partition=p"])
+        line = next(ln for ln in text.splitlines() if "sbatch --parsable" in ln)
+        self.assertNotIn("--gres", line)
+        self.assertIn("--partition=p", line)
+        self.assertIn("DEVICE=cpu", line)
+
+
+if __name__ == "__main__":
+    unittest.main()

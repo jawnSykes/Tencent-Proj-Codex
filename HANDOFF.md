@@ -10,6 +10,7 @@ Current implementation: **25 November 2026**. Start the bundled app with `npm st
 - Animated mask-projected shadows with darker contact and height-dependent softness. Empty alpha produces no shadow; lifted feet reduce contact. Built-in strength is 0.74.
 - Scene calibration/settings, source-file bundles, synchronized seek/loop, matched baseline/alpha/depth views, PNG/manifest/timing export.
 - Optional offline OpenCV preparation with chroma/GrabCut/external-mask input, backward flow refinement, cut resets, support-anchor tracks and metadata.
+- Optional model tools, not needed by the app: SAM 2 mask generation (`tools/segment_sam2.py`) with a mask-vs-reference scorer (`tools/compare_masks.py`), MoGe-2 calibration of your own static backgrounds (`tools/calibrate_background.py`), and Slurm/Apptainer jobs for running them on a GPU cluster (`tools/slurm/`, [CLUSTER.md](docs/CLUSTER.md)).
 - Tests, GitHub Actions CI, static build, explicit-allowlist handoff ZIP and checksum verification.
 
 ## Owner decisions and recent fixes
@@ -32,6 +33,8 @@ Current implementation: **25 November 2026**. Start the bundled app with `npm st
 | Example catalog and prepared scene manifests | `web/assets/examples/` |
 | Procedural animation and WebM encoding | `web/demo.js`, `web/webm.js` |
 | Foreground preparation | `tools/prepare.py` |
+| SAM 2 masks, mask scoring, cluster jobs | `tools/segment_sam2.py`, `tools/compare_masks.py`, `tools/slurm/` |
+| Own static backgrounds (MoGe-2) | `tools/calibrate_background.py` |
 | Optional source download / real-case rebuild | `tools/fetch_real_media.py`, `tools/build_examples.py` |
 | Test and report map | `docs/VALIDATION.md` |
 | Shipping/export policy | `distribution.json`, `tools/package_handoff.py` |
@@ -50,7 +53,7 @@ Current implementation: **25 November 2026**. Start the bundled app with `npm st
 1. Obtain representative course inputs, the target GPU, minimum FPS, preprocessing rules and comparison baseline. These are acceptance dependencies, not implemented features.
 2. Profile the complete interactive path on real hardware; address measured upload/decode/render bottlenecks while retaining 720p and detail.
 3. Improve contact/geometry and camera handling using actual failing footage. Add a held-out visual regression when replacing scenes or changing masks/depth.
-4. Improve general extraction through externally supplied stronger masks or a separately licensed model, rather than claiming the current GrabCut path handles everything.
+4. Run the SAM 2 validation on a GPU (`python3 tools/slurm/submit.py all`, [CLUSTER.md](docs/CLUSTER.md)). Replace the assumed rates in `submit.py` with measured ones, and use the IoU and contact-anchor drift against the DAVIS manual masks to decide whether SAM 2 masks are good enough for user clips. Do not claim the GrabCut path handles everything.
 5. Pursue RGB-derived geometry/relighting and harder tiers after the required task passes.
 
 See [architecture](docs/ARCHITECTURE.md), [detailed usage](docs/USAGE.md), [validation](docs/VALIDATION.md), and the [agent starter brief](docs/AGENT_HANDOFF.md). The original [spec.pdf](spec.pdf) and archived notes in `docs/history/` supply background; `HANDOFF.md` and current code describe the shipped state.

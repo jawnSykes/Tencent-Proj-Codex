@@ -11,6 +11,7 @@ Original project code is intentionally unlicensed; see [LICENSING.md](LICENSING.
 | Chromium downloaded by Playwright | Development browser testing | Chromium BSD-style license and third-party notices |
 | DAVIS 2017/2016 dataset | Real RGB sequences and supplied manual object masks | Dataset Terms of Use: CC BY-NC 4.0; https://davischallenge.org/ |
 | MoGe-2 (microsoft/MoGe @ 0744441), PyTorch 2.15 | Optional `tools/calibrate_background.py` monocular geometry for user-supplied backgrounds; not bundled | MoGe code MIT: https://github.com/microsoft/MoGe; weights (`Ruicheng/moge-2-*`) download from Hugging Face at run time under their model-card terms; PyTorch BSD-3-Clause |
+| SAM 2 (facebookresearch/sam2 @ 2b90b9f), SAM 2.1 checkpoints | Optional `tools/segment_sam2.py` foreground masks for `prepare.py --method mask`; not bundled | Code and checkpoints Apache-2.0: https://github.com/facebookresearch/sam2; weights (`facebook/sam2.1-hiera-*`) download from Hugging Face at run time; its cc_torch component carries its own license file (LICENSE_cctorch) |
 | imageio-ffmpeg 0.6.0 | Optional example-asset encoder | BSD-2-Clause wrapper; bundled FFmpeg binary has its own build/license notices: https://github.com/imageio/imageio-ffmpeg |
 
 The generated garden, animated toy, its diagnostic depth, and single-track WebM writer are implemented in this repository. The garden pair is a synthetic diagnostic asset. Its random seed is fixed in the scene metadata, and its depth comes from known synthetic geometry.
@@ -21,6 +22,6 @@ Credit: Jordi Pont-Tuset, Federico Perazzi, Sergi Caelles, Pablo Arbeláez, Alex
 
 Adaptations: frame-sequence encoding at 24 FPS, background-feature registration and fixed crops, foreground translation normalization, boundary filtering of supplied masks, calibrated placement, appearance adjustment, and approximate annotation-based actor-depth layers. The articulated foreground animation is original recorded motion. It is not a generated 3D animation or learned re-animation. Real-case depth is approximate; it is not RGB-estimated geometry or a relighting-bonus claim. No course footage or model-generated art is included.
 
-No pretrained model or model weights are bundled. The supplied-mask import path can accept externally generated masks, but the user must obtain the relevant model/data licenses separately. SAM 2 is an optional external preparation choice mentioned in the workflow, not an installed dependency or an implemented learned segmentation backend.
+No pretrained model or model weights are bundled. The supplied-mask import path accepts externally generated masks. The optional `tools/segment_sam2.py` downloads SAM 2.1 weights at run time into a local or cluster cache (docs/CLUSTER.md), never into `web/assets/` or the handoff payload. The bundled example masks remain the DAVIS manual annotations.
 
 The simple in-app compositing baseline uses the public chroma/GrabCut/mask workflow with conventional alpha blending. It has not been independently approved as the course baseline. DiffusionRenderer, UniRelight, and FrameDiffuser remain background references from the spec; none is reproduced or bundled.

@@ -7,7 +7,7 @@ Commands run from the repository root. Runtime needs Node 20+ and a WebGL2 brows
 | Command | What it establishes |
 | --- | --- |
 | `npm test` | Geometry, movement, anchors/timestamps, manifest constraints, HTTP ranges/boundaries, bundled assets and static distribution behavior |
-| `python3 -m unittest discover -s tests -p 'test_*.py'` | Chroma/GrabCut, backward flow, ghost rejection, support anchoring, real RGB/mask timing/pose change, depth alignment and replacement camera drift |
+| `python3 -m unittest discover -s tests -p 'test_*.py'` | Chroma/GrabCut, backward flow, ghost rejection, support anchoring, real RGB/mask timing/pose change, depth alignment and replacement camera drift; also the SAM 2 tool with a stubbed predictor (mask timing, forward/backward tracking, review list, `--resume`, prepare.py acceptance), mask scoring (IoU, anchor drift) and the cluster launcher's estimates/dry run. No model weights needed |
 | `npm run test:browser` | GPU pixel math, WASD, seek/loop recovery, bundle/error handling, PNG export, benchmark reporting and responsive layout |
 | `npm run test:library` | All five presets, fixed-position foreground animation, mask sync, URL reloads, credits and mobile gallery |
 | `npm run test:shadows` | Pose-driven cast shape, dark contact, lifted-contact fading, empty-alpha behavior and no GL errors |

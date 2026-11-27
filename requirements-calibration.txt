@@ -1,0 +1,10 @@
+# Optional: tools/calibrate_background.py (MoGe-2 + RANSAC ground plane for your own static backgrounds).
+# Not needed for the app, tests or ordinary media preparation. Python 3.12; CPU inference is fine
+# (~30 s per background). For a CPU-only torch wheel on Linux, add:
+#   --extra-index-url https://download.pytorch.org/whl/cpu
+-r requirements-media.txt
+torch==2.15.0
+torchvision==0.29.2
+# MoGe-2, pinned to the last commit before MoGe-3 (MoGe-3 needs triton). Weights (Ruicheng/moge-2-*)
+# download from the Hugging Face Hub on first use and are never bundled.
+moge @ git+https://github.com/microsoft/MoGe.git@07444410f1e33f402353b99d6ccd26bd31e469e8

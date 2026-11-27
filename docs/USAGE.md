@@ -176,6 +176,20 @@ The shadow check compares two poses at the same position, checks stronger ground
 
 The library checks cover all five selections, the default real pair, foreground animation without WASD, mask synchronization, looping settings, URL reloads, credits, and narrow-screen gallery use. Results are written to `artifacts/reports/examples-validation.json` and `artifacts/examples/`.
 
+## Use your own static background
+
+`tools/calibrate_background.py` turns a **static-camera** background video into a local scene paired with a bundled subject (dog, camel or performer):
+
+```sh
+python -m pip install -r requirements-calibration.txt   # optional: torch + MoGe-2
+python tools/calibrate_background.py path/to/background.mp4 --id my-park --title "My park" --subject dog --start 20
+npm start   # then open http://localhost:4173/?example=my-park
+```
+
+It takes a temporal median of sampled frames (removing passers-by), runs MoGe-2 for a metric point map and intrinsics, selects the ground automatically (dominant upward normal in the lower image, or `--ground-polygon`), and fits a RANSAC plane. That gives the camera height, pitch (including cameras tilted above the horizon), roll and field of view. Geometry standing more than `--occluder-min-height` above the plane becomes a still depth layer; ground and sky never occlude. The start position is a ground point near the lower centre with no raised geometry directly above it. Output goes to the git-ignored `web/assets/local-scenes/` (excluded from builds and the handoff) and appears in the gallery as **LOCAL FOOTAGE**; intermediate median frames and MoGe output are cached under `scenes/calibration/` (`--force` recomputes).
+
+Limits: monocular scale is approximate (subject size can be off by roughly 10–20%), the depth layer is still (moving people and cars are not occluders), the camera must not move, and the printed *median ground disagreement* compares the plane with MoGe's own points, not ground truth.
+
 ## Rebuild the real examples
 
 The prepared videos are bundled, so running the app needs no dataset download or Python packages. To regenerate them from their credited original sources:

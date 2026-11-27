@@ -10,6 +10,7 @@ Original project code is intentionally unlicensed; see [LICENSING.md](LICENSING.
 | Playwright 1.64.1 | Development browser testing | Apache-2.0: https://github.com/microsoft/playwright |
 | Chromium downloaded by Playwright | Development browser testing | Chromium BSD-style license and third-party notices |
 | DAVIS 2017/2016 dataset | Real RGB sequences and supplied manual object masks | Dataset Terms of Use: CC BY-NC 4.0; https://davischallenge.org/ |
+| MoGe-2 (microsoft/MoGe @ 0744441), PyTorch 2.15 | Optional `tools/calibrate_background.py` monocular geometry for user-supplied backgrounds; not bundled | MoGe code MIT: https://github.com/microsoft/MoGe; weights (`Ruicheng/moge-2-*`) download from Hugging Face at run time under their model-card terms; PyTorch BSD-3-Clause |
 | imageio-ffmpeg 0.6.0 | Optional example-asset encoder | BSD-2-Clause wrapper; bundled FFmpeg binary has its own build/license notices: https://github.com/imageio/imageio-ffmpeg |
 
 The generated garden, animated toy, its diagnostic depth, and single-track WebM writer are implemented in this repository. The garden pair is a synthetic diagnostic asset. Its random seed is fixed in the scene metadata, and its depth comes from known synthetic geometry.

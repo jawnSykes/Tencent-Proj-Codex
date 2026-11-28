@@ -4,7 +4,10 @@
 For each backend, the same ground-plane fit as tools/calibrate_background.py runs on:
   * the temporal-median frame (what calibrate_background.py uses);
   * --frames individual frames spread through the clip (stability: a static camera should give near-constant numbers);
-  * Depth Pro 2 only: infer_video over --video-frames consecutive frames from the middle of the clip (one focal per clip).
+  * a window of --video-frames consecutive frames from the middle of the clip: MoGe-2 frame by frame, Depth Pro 2 with
+    infer_video (one focal per clip, by design);
+  * Depth Pro 2 only: infer_video on the spread single frames as one clip ("frames, clip"), the like-for-like
+    stability test of its video mode across the whole clip.
 Reported per result: focal length (px) and vertical fov, camera height, pitch, roll, ground inliers, median ground error.
 With --homography (VIRAT img2world), a similarity fit between the calibrated ground and the homography's ground gives a
 scale factor (1 = same metric scale) and a residual relative to the point spread (shape agreement). VIRAT homographies
@@ -177,8 +180,11 @@ def format_summary(report: dict) -> str:
                             **{k: {"mean": median[k], "std": 0.0} for k in METRICS if k in median}},
                  backend.get("seconds_median"))]
         rows.append(("frames", backend["frames_spread"], backend.get("seconds_per_frame")))
+        if "frames_clip_spread" in backend:
+            rows.append(("frames, clip", backend["frames_clip_spread"], backend.get("seconds_per_frames_clip_frame")))
         if "video_spread" in backend:
-            rows.append(("video", backend["video_spread"], backend.get("seconds_per_video_frame")))
+            label = "window, clip" if backend.get("video_mode") == "infer_video" else "window"
+            rows.append((label, backend["video_spread"], backend.get("seconds_per_video_frame")))
         for label, stats, seconds in rows:
             n = f"{stats['count']}" + (f" ({stats['failed']} failed)" if stats.get("failed") else "")
             lines.append(f"| {name} | {label} | {n} | {cell(stats, 'focal_px', 0)} | {cell(stats, 'fov', 2)} | "
@@ -186,7 +192,8 @@ def format_summary(report: dict) -> str:
                          f"{cell(stats, 'ground_inliers', 0)} | {cell(stats, 'ground_error', 3)} | "
                          f"{'-' if seconds is None else f'{seconds:.2f}'} |")
     errors = sorted({r["error"] for b in report["backends"].values() if "error" not in b
-                     for r in [b["median"], *b.get("frames", []), *b.get("video", [])] if "error" in r})
+                     for r in [b["median"], *b.get("frames", []), *b.get("frames_clip", []), *b.get("video", [])]
+                     if "error" in r})
     if errors:
         lines += ["", "Failed fits: " + "; ".join(errors)]
     for name, backend in report["backends"].items():
@@ -204,7 +211,9 @@ def format_summary(report: dict) -> str:
     peaks = [f"{name} {b['gpu_peak_gb']} GB" for name, b in report["backends"].items() if b.get("gpu_peak_gb")]
     if peaks:
         lines += ["", "Peak GPU memory: " + ", ".join(peaks)]
-    lines += ["", "± is the standard deviation over the inputs: lower is more stable for a static camera."]
+    lines += ["", "± is the standard deviation over the inputs: lower is more stable for a static camera. \"frames\" are "
+              f"spread through the clip; \"window\" is {len(report.get('video_frames', []))} consecutive frames (about "
+              "a second), which barely change. A \"clip\" row is Depth Pro 2 infer_video: one focal for all its frames."]
     return "\n".join(lines) + "\n"
 
 
@@ -216,6 +225,22 @@ def gpu_peak_gb(device: str):
     peak = torch.cuda.max_memory_allocated() / 1e9
     torch.cuda.reset_peak_memory_stats()
     return round(peak, 2)
+
+
+def clip_rows(infer_video, frames: list, indices: list, window: int, args, name: str) -> dict:
+    """Depth Pro 2 infer_video over these frames -> {"results", "seconds"} or {"error"} (e.g. CUDA out of memory)."""
+    t = time.time()
+    try:
+        predictions = infer_video(frames, window=window)
+    except RuntimeError as error:
+        print(f"{name}: infer_video failed ({error}); try a smaller --video-window")
+        return {"error": str(error).splitlines()[0]}
+    seconds = (time.time() - t) / max(1, len(frames))
+    results = []
+    for index, geometry in zip(indices, predictions):
+        _, summary = calibrate_geometry(geometry, args.seed, args.ground_top)
+        results.append({"frame": index, **summary})
+    return {"results": results, "seconds": seconds}
 
 
 def run_backend(name: str, loader, args, median: np.ndarray, frames: list, video: list, out: Path,
@@ -246,23 +271,30 @@ def run_backend(name: str, loader, args, median: np.ndarray, frames: list, video
     result["frames"] = per_frame
     result["frames_spread"] = spread(per_frame)
 
-    if infer_video is not None and video:
-        t = time.time()
-        try:
-            predictions = infer_video(video, window=args.video_window)
-        except RuntimeError as error:   # e.g. CUDA out of memory: keep the single-frame results
-            print(f"{name}: infer_video failed ({error}); try a smaller --video-window")
-            result["video_error"] = str(error).splitlines()[0]
-            result["gpu_peak_gb"] = gpu_peak_gb(args.resolved_device)
-            return result
-        elapsed = time.time() - t
-        per_frame = []
-        for index, geometry in zip(args.video_indices, predictions):
-            _, summary = calibrate_geometry(geometry, args.seed, args.ground_top)
-            per_frame.append({"frame": index, **summary})
-        result["seconds_per_video_frame"] = elapsed / max(1, len(video))
-        result["video"] = per_frame
-        result["video_spread"] = spread(per_frame)
+    if infer_video is not None and len(frames) > 1:
+        rows = clip_rows(infer_video, frames, args.frame_indices, len(frames), args, name)
+        if "error" in rows:
+            result["frames_clip_error"] = rows["error"]
+        else:
+            result["frames_clip"], result["seconds_per_frames_clip_frame"] = rows["results"], rows["seconds"]
+            result["frames_clip_spread"] = spread(rows["results"])
+
+    if video:
+        if infer_video is None:   # per-frame baseline on the same consecutive frames
+            t, per_frame = time.time(), []
+            for index, frame in zip(args.video_indices, video):
+                _, summary = calibrate_geometry(infer(frame), args.seed, args.ground_top)
+                per_frame.append({"frame": index, **summary})
+            rows = {"results": per_frame, "seconds": (time.time() - t) / max(1, len(video))}
+            result["video_mode"] = "per-frame"
+        else:
+            rows = clip_rows(infer_video, video, args.video_indices, args.video_window, args, name)
+            result["video_mode"] = "infer_video"
+        if "error" in rows:
+            result["video_error"] = rows["error"]
+        else:
+            result["video"], result["seconds_per_video_frame"] = rows["results"], rows["seconds"]
+            result["video_spread"] = spread(rows["results"])
     result["gpu_peak_gb"] = gpu_peak_gb(args.resolved_device)
     return result
 
@@ -276,7 +308,8 @@ def main(argv=None):
     ap.add_argument("--model", default=cb.DEFAULT_MODEL, help="MoGe-2 model")
     ap.add_argument("--depthpro2-size", choices=cb.DEPTHPRO2_SIZES, default=cb.DEFAULT_DEPTHPRO2)
     ap.add_argument("--frames", type=int, default=10, help="individual frames spread through the clip")
-    ap.add_argument("--video-frames", type=int, default=32, help="consecutive frames for Depth Pro 2 infer_video (0: skip)")
+    ap.add_argument("--video-frames", type=int, default=32,
+                    help="consecutive frames: MoGe-2 per frame, Depth Pro 2 infer_video (0: skip)")
     ap.add_argument("--video-window", type=int, default=16, help="infer_video window (upstream default 16)")
     ap.add_argument("--video-stride", type=int, default=1, help="frame step inside the video window")
     ap.add_argument("--samples", type=int, default=31, help="frames in the temporal median")
@@ -307,7 +340,7 @@ def main(argv=None):
     args.frame_indices = spread_indices(info["frames"], args.frames)
     frames = read_frames(source, args.frame_indices)
     args.video_indices = window_indices(info["frames"], args.video_frames, args.video_stride) if args.video_frames else []
-    video = read_frames(source, args.video_indices) if "depthpro2" in args.backends else []
+    video = read_frames(source, args.video_indices)
 
     loaders = {"moge": lambda: (cb.load_moge(args.model, args.device), None),
                "depthpro2": lambda: cb.load_depthpro2(args.depthpro2_size, args.device)}

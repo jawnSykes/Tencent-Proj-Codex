@@ -80,6 +80,41 @@ class Helpers(unittest.TestCase):
         self.assertIn("cannot load", text)
 
 
+class RunBackend(unittest.TestCase):
+    def test_rows_for_per_frame_and_clip_backends(self):
+        w, h = 240, 136
+        focal = h / (2 * math.tan(math.radians(40) / 2))
+        n_up, d = synthetic_camera(2.0, 10.0, 1.0)
+        geometry = cb.depthpro2_geometry(plane_depth(n_up, d, focal, w, h, sky_rows=30), focal)
+        clips = []
+
+        def infer(rgb):
+            return geometry
+
+        def infer_video(frames, window):
+            clips.append((len(frames), window))
+            return [geometry] * len(frames)
+
+        rgb = np.zeros((h, w, 3), np.uint8)
+        args = types.SimpleNamespace(seed=7, ground_top=0.45, frame_indices=[10, 20, 30], video_indices=[50, 51],
+                                     video_window=16, resolved_device="cpu")
+        with tempfile.TemporaryDirectory() as out:
+            moge = cdb.run_backend("moge2", lambda: (infer, None), args, rgb, [rgb] * 3, [rgb] * 2, Path(out), None)
+            dp2 = cdb.run_backend("depthpro2-l", lambda: (infer, infer_video), args, rgb, [rgb] * 3, [rgb] * 2,
+                                  Path(out), None)
+        self.assertEqual(clips, [(3, 3), (2, 16)], "spread frames as one clip, then the window")
+        self.assertEqual((moge["video_mode"], dp2["video_mode"]), ("per-frame", "infer_video"))
+        self.assertNotIn("frames_clip", moge)
+        self.assertEqual([r["frame"] for r in dp2["frames_clip"]], [10, 20, 30])
+        self.assertAlmostEqual(dp2["frames_clip_spread"]["height"]["mean"], 2.0, delta=0.01)
+        text = cdb.format_summary({"id": "x", "device": "cpu", "frames": [10, 20, 30], "video_frames": [50, 51],
+                                   "source": {"name": "x.mp4", "width": w, "height": h, "frames": 60},
+                                   "backends": {"moge2": moge, "depthpro2-l": dp2}})
+        self.assertIn("| moge2 | window | 2 |", text)
+        self.assertIn("| depthpro2-l | frames, clip | 3 |", text)
+        self.assertIn("| depthpro2-l | window, clip | 2 |", text)
+
+
 def import_precache():
     """precache_weights.py imports huggingface_hub at the top; stub it where it is not installed (CI)."""
     try:

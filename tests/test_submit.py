@@ -84,13 +84,13 @@ class HelperTests(unittest.TestCase):
         hd = {"frames": 900, "fps": 30.0, "width": 1920, "height": 1080}
         both, mem = submit.depth_estimate(hd, "l", "cuda", 10, 32, ["moge", "depthpro2"])
         rates = submit.DEPTH_RATES["gpu"]
-        fits = (11 * 2 + 32) * submit.DEPTH_RATES["fit_per_result"]
-        self.assertAlmostEqual(both, 11 * (rates["moge"] + rates["l"]) + 32 * rates["l"] + fits)
+        fits = ((11 + 32) * 2 + 10) * submit.DEPTH_RATES["fit_per_result"]
+        self.assertAlmostEqual(both, 43 * (rates["moge"] + rates["l"]) + 10 * rates["l"] + fits)
         self.assertGreater(submit.depth_estimate(hd, "h", "cuda", 10, 32, ["moge", "depthpro2"])[0], both)
         self.assertGreater(submit.depth_estimate(hd, "l", "cpu", 10, 32, ["moge", "depthpro2"])[0], both)
-        moge_only, moge_mem = submit.depth_estimate(hd, "l", "cuda", 10, 32, ["moge"])
-        self.assertAlmostEqual(moge_only, 11 * rates["moge"] + 11 * submit.DEPTH_RATES["fit_per_result"])
-        self.assertLess(moge_mem, mem, "no video predictions without Depth Pro 2")
+        moge_only, _ = submit.depth_estimate(hd, "l", "cuda", 10, 32, ["moge"])
+        self.assertAlmostEqual(moge_only, 43 * rates["moge"] + 43 * submit.DEPTH_RATES["fit_per_result"])
+        self.assertLess(submit.depth_estimate(hd, "l", "cuda", 10, 0, ["moge"])[1], mem, "memory grows with the window")
         half = dict(hd, width=960, height=540)
         self.assertLess(submit.depth_estimate(half, "l", "cuda", 10, 32, ["moge", "depthpro2"])[0], both)
 

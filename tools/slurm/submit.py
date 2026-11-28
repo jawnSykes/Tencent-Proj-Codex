@@ -50,18 +50,22 @@ RATES = {
     "io_per_frame": .02,          # assumed: decode + JPEG write + mask encode at REF_PX
     "validate_per_frame": .15,    # assumed: compare_masks + two prepare.py runs per frame
 }
-# Depth backends: seconds per inference at DEPTH_REF_PX (1920x1080), scaled by pixel count. One MoGe-2 + one Depth Pro 2
-# inference per single frame (median + --frames), and one Depth Pro 2 per --video-frames frame.
+# Depth backends: seconds per inference at DEPTH_REF_PX (1920x1080), scaled by pixel count. Per single frame (median +
+# --frames) one MoGe-2 + one Depth Pro 2 inference, plus Depth Pro 2 again for the spread-frames clip; per --video-frames
+# frame one of each.
 DEPTH_REF_PX = 1920 * 1080
 DEPTH_RATES = {
-    # assumed (no cluster run yet)
-    "gpu": {"moge": 1.5, "s": .5, "b": .8, "l": 1.5, "h": 4.0},
+    # moge, l: measured on ICF-Research (autumn park, 2026-11-28): ~0.1 s per inference after a warm-up of 43 s (MoGe-2)
+    # / 9 s (Depth Pro 2) on the first frame, model loads 25-29 s; whole job ~4 min. Rates include the warm-up spread
+    # over a job. s, b, h assumed.
+    "gpu": {"moge": 4.0, "s": .5, "b": .7, "l": 1.0, "h": 3.0},
     # measured on a desktop CPU at 1920x1080: MoGe-2 ViT-L 19-24 s; Depth Pro 2 S 9.6 s (random weights, same compute).
     # b, l, h assumed.
     "cpu": {"moge": 24.0, "s": 10.0, "b": 25.0, "l": 60.0, "h": 150.0},
-    "fit_per_result": 3.0,   # assumed: ground-plane RANSAC + error sampling per result (CPU)
+    "fit_per_result": 1.0,   # measured: 0.4-0.8 s per result (ground-plane RANSAC + error sampling, CPU)
 }
-DEPTH_MEM = {"base_gb": 8, "per_video_frame_gb": .08}   # assumed: model, a few 1080p point maps; video predictions kept
+# measured peak GPU memory: Depth Pro 2 L 9.9 GB (infer_video window 16 at 1080p), MoGe-2 2.4 GB. Host RAM assumed.
+DEPTH_MEM = {"base_gb": 8, "per_video_frame_gb": .08}
 
 # segment: measured 2.4 GB peak RSS for 60 frames of 960x720 on CPU (SAM 2.1 small), i.e. ~1.6 GB + the per-frame
 # terms; base rounded up for the large checkpoint and the CUDA context. validate: assumed.
@@ -211,11 +215,11 @@ def depth_estimate(info, size, device, frames, video_frames, backends):
     """(work seconds, host RAM GB) for one depth job."""
     rates = DEPTH_RATES["cpu" if device == "cpu" else "gpu"]
     scale = info["width"] * info["height"] / DEPTH_REF_PX
-    per_single = (rates["moge"] if "moge" in backends else 0) + (rates[size] if "depthpro2" in backends else 0)
-    video = video_frames if "depthpro2" in backends else 0
-    results = (1 + frames) * len(backends) + video
-    work = scale * ((1 + frames) * per_single + video * rates[size]) + results * DEPTH_RATES["fit_per_result"]
-    return work, DEPTH_MEM["base_gb"] + video * DEPTH_MEM["per_video_frame_gb"] * scale
+    per_frame = (rates["moge"] if "moge" in backends else 0) + (rates[size] if "depthpro2" in backends else 0)
+    clip = frames if "depthpro2" in backends else 0        # spread frames again, as one Depth Pro 2 clip
+    results = (1 + frames + video_frames) * len(backends) + clip
+    work = scale * ((1 + frames + video_frames) * per_frame + clip * rates[size]) + results * DEPTH_RATES["fit_per_result"]
+    return work, DEPTH_MEM["base_gb"] + video_frames * DEPTH_MEM["per_video_frame_gb"] * scale
 
 
 def depth_targets(a):

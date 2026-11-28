@@ -9,22 +9,11 @@ SIF="${SIF:-$ASSETS/grounded-ml.sif}"
 die() { echo "error: $*" >&2; exit 1; }
 [[ -f tools/segment_sam2.py ]] || die "submit from the repository root (no tools/segment_sam2.py in $PWD)"
 
-# Job scratch: node-local disk, never the shared filesystem or the node's /tmp. Every job gets
-# $SCRATCH_ROOT/<job id>, emptied when the job starts and removed when it ends (also on scancel / time limit).
-# Leftovers of this user's grounded jobs on this node that are no longer in squeue are removed at start too.
-SCRATCH_ROOT="${SCRATCH_ROOT:-/disk/scratch/$USER}/grounded"
-JOB_SCRATCH="$SCRATCH_ROOT/${SLURM_JOB_ID:-local-$$}"
-mkdir -p "$SCRATCH_ROOT" 2>/dev/null && [[ -w "$SCRATCH_ROOT" ]] \
-    || die "cannot write $SCRATCH_ROOT on $(hostname): node-local scratch is required (set SCRATCH_ROOT; docs/CLUSTER.md)"
-if live="$(squeue -h -o %i -u "$USER" 2> /dev/null)"; then    # skipped if squeue cannot answer
-    for old in "$SCRATCH_ROOT"/*/; do
-        [[ -d "$old" ]] || continue
-        id="$(basename "$old")"
-        [[ "$old" == "$JOB_SCRATCH/" ]] || grep -qx "$id" <<< "$live" || rm -rf "$old"
-    done
-fi
+# Job scratch on the node's local disk (as in ../Tencent_Project and Echo): never the node's /tmp or Lustre.
+# Each job's folder is emptied at start and removed at exit (also on scancel / time limit).
+JOB_SCRATCH="/disk/scratch/$USER/grounded/${SLURM_JOB_ID:-local-$$}"
 rm -rf "$JOB_SCRATCH"
-mkdir -p "$JOB_SCRATCH/tmp"
+mkdir -p "$JOB_SCRATCH/tmp" || die "cannot create $JOB_SCRATCH on $(hostname)"
 trap 'rm -rf "$JOB_SCRATCH"' EXIT
 trap 'exit 143' TERM INT           # Slurm sends TERM on scancel / time limit: exit so the EXIT trap cleans up
 export APPTAINER_TMPDIR="$JOB_SCRATCH/tmp" APPTAINER_CACHEDIR="$JOB_SCRATCH/cache"
@@ -45,6 +34,23 @@ run() { apptainer exec --nv "${BINDS[@]}" --pwd "$PWD" "$SIF" "$@"; }
 
 if [[ "$OFFLINE" == 1 && "${NEED_WEIGHTS:-1}" == 1 ]]; then
     [[ -d "$HF_HOME/hub" ]] || die "no model weights in $HF_HOME: run 'sbatch tools/slurm/fetch_weights.sbatch' first (docs/CLUSTER.md, step 3)"
+    # Models load by memory-mapping their files, which is slow over a network filesystem: copy the weights to
+    # the node's local scratch first (once per node; later jobs only copy what changed). STAGE=0 reads them in place.
+    # Same as ../Tencent_Project, in a folder of our own so the two projects' weights never mix; kept between jobs.
+    LOCAL="/disk/scratch/$USER/grounded-hf"
+    if [[ "${STAGE:-1}" == 1 ]] && command -v rsync >/dev/null && mkdir -p "$LOCAL" 2>/dev/null; then
+        need=$(du -sk "$HF_HOME" | cut -f1) free=$(df -k --output=avail "$LOCAL" | tail -1)
+        if (( free > need + 10 * 1024 * 1024 )); then
+            echo "staging weights $HF_HOME -> $LOCAL ($(( need / 1024 / 1024 )) GB) ..."
+            t0=$SECONDS
+            flock "$LOCAL.lock" rsync -a "$HF_HOME/" "$LOCAL/"           # one copy at a time per node
+            echo "staged in $(( SECONDS - t0 )) s"
+            export HF_HOME="$LOCAL"
+            BINDS+=(--bind "$LOCAL")
+        else
+            echo "warning: $(( free / 1024 / 1024 )) GB free on $LOCAL, too little to stage; reading weights over the network" >&2
+        fi
+    fi
 fi
 
 echo "image $SIF | weights $HF_HOME ($(du -sh "$HF_HOME" 2>/dev/null | cut -f1)) | offline $OFFLINE"

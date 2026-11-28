@@ -3,8 +3,8 @@
 # compute node. From the repo root on the head node, once, and again after any requirements*.txt change:
 #     sbatch tools/slurm/build_image.sbatch
 #     cat grounded-build-JOB_ID.out
-# Env: ASSETS (~/grounded_assets) SIF ($ASSETS/grounded-ml.sif) SCRATCH_ROOT (/disk/scratch/$USER; must be
-#      node-local: the unpacked build, ~20-30 GB, cannot go on Lustre/NFS with --fakeroot).
+# Env: ASSETS (~/grounded_assets) SIF ($ASSETS/grounded-ml.sif) Build space: /disk/scratch/$USER/grounded/<job id>
+#      (node-local; the unpacked build, ~20-30 GB, cannot go on Lustre/NFS with --fakeroot).
 #      Partition: ICF-Research (header); SBATCH_PARTITION or -p overrides.
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G

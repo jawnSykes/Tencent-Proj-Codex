@@ -12,15 +12,18 @@ rebuild. Nothing needs a venv on the cluster, and `tools/slurm/submit.py` runs w
 | `~/grounded_assets/grounded-ml.sif` | the job image (`ASSETS=` moves the directory, `SIF=` the image) |
 | `~/grounded_assets/hf/` | model weights, read offline by every job except `fetch_weights` |
 | `/disk/scratch/$USER/grounded/<job id>/` | per-job scratch on the compute node: the image build, temp frames, `TMPDIR` |
+| `/disk/scratch/$USER/grounded-hf/` | node-local copy of the weights, refreshed by each model job |
 
 The repo checkout and `ASSETS` must be on a filesystem that every compute node sees (the shared Lustre filesystem
 is fine: jobs read a few large files there and write small outputs). Job scratch is the opposite: it must be
 node-local disk. The image build unpacks ~20-30 GB there, and Apptainer does not support `--fakeroot` builds with
 `APPTAINER_TMPDIR` on Lustre, GPFS or NFS. That is also why the build does not run inside the repo checkout. Every
-job empties its scratch folder at start and deletes it at exit, including on `scancel` or a time limit. At start it also
-removes folders this user's earlier grounded jobs left on that node, once `squeue` confirms those jobs have ended.
-`SCRATCH_ROOT=<dir>` replaces `/disk/scratch/$USER`. A job stops at once if it cannot write there; it never falls back
-to `/tmp`.
+job empties its scratch folder at start and deletes it at exit, including on `scancel` or a time limit. This
+follows `../Tencent_Project` and Echo, which build in `/disk/scratch` too.
+
+Jobs that load models first copy the weights to `/disk/scratch/$USER/grounded-hf` on their node (`rsync` under
+`flock`, only what changed; kept between jobs), because memory-mapping them over Lustre is slow. `STAGE=0` reads them
+in place; a node with too little free space also falls back to reading in place.
 
 `ASSETS` must be on a filesystem that every compute node sees. It is separate from other projects' assets, so
 images and weights never collide. Weights and images are never committed or copied into `web/assets/` or the

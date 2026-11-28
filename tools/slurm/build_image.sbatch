@@ -3,9 +3,9 @@
 # compute node. From the repo root on the head node, once, and again after any requirements*.txt change:
 #     sbatch tools/slurm/build_image.sbatch
 #     cat grounded-build-JOB_ID.out
-# Env: ASSETS (~/grounded_assets) SIF ($ASSETS/grounded-ml.sif) Build space: /disk/scratch/$USER/grounded/<job id>
-#      (node-local; the unpacked build, ~20-30 GB, cannot go on Lustre/NFS with --fakeroot).
-#      Partition: ICF-Research (header); SBATCH_PARTITION or -p overrides.
+# Needs ~20-30 GB free on node-local /disk/scratch (--fakeroot cannot build on Lustre/NFS). When scratch is full,
+# build on a workstation instead: tools/slurm/build_image_local.sh, then rsync the image (docs/CLUSTER.md, step 2).
+# Env: ASSETS (~/grounded_assets) SIF ($ASSETS/grounded-ml.sif). Partition: ICF-Research (header); -p overrides.
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=03:00:00
@@ -13,11 +13,17 @@
 #SBATCH --partition=ICF-Research
 
 set -euo pipefail
-NEED_IMAGE=0
-# shellcheck disable=SC1091
-source "${SLURM_SUBMIT_DIR:-.}/tools/slurm/common.sh"   # build space: $APPTAINER_TMPDIR / $APPTAINER_CACHEDIR in job scratch
-mkdir -p "$APPTAINER_CACHEDIR" "$(dirname "$SIF")"
-echo "building $SIF"
+cd "${SLURM_SUBMIT_DIR:-$(pwd)}"
+[[ -f tools/slurm/grounded-ml.def ]] || { echo "error: submit from the repository root" >&2; exit 1; }
+ASSETS="${ASSETS:-$HOME/grounded_assets}"
+SIF="${SIF:-$ASSETS/grounded-ml.sif}"
+SCRATCH="/disk/scratch/$USER/grounded-build-${SLURM_JOB_ID:-local}"   # as in ../Tencent_Project; emptied before and after
+rm -rf "$SCRATCH"
+export APPTAINER_TMPDIR="$SCRATCH/tmp" APPTAINER_CACHEDIR="$SCRATCH/cache"
+mkdir -p "$APPTAINER_TMPDIR" "$APPTAINER_CACHEDIR" "$(dirname "$SIF")"
+trap 'rm -rf "$SCRATCH"' EXIT
+trap 'exit 143' TERM INT
+echo "$(hostname): building $SIF (build space $SCRATCH, $(df -h --output=avail "$SCRATCH" | tail -1 | tr -d ' ') free)"
 
 apptainer build --fakeroot --force "$SIF.tmp" tools/slurm/grounded-ml.def
 mv "$SIF.tmp" "$SIF"                       # a failed build never replaces a working image

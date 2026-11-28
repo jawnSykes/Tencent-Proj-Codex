@@ -11,19 +11,18 @@ rebuild. Nothing needs a venv on the cluster, and `tools/slurm/submit.py` runs w
 | repo checkout (any clone) | code; bundled clips in `web/assets/`; outputs in `artifacts/cluster/` (git-ignored) |
 | `~/grounded_assets/grounded-ml.sif` | the job image (`ASSETS=` moves the directory, `SIF=` the image) |
 | `~/grounded_assets/hf/` | model weights, read offline by every job except `fetch_weights` |
-| `/disk/scratch/$USER/grounded/<job id>/` | per-job scratch on the compute node: the image build, temp frames, `TMPDIR` |
+| `/dev/shm/grounded-$USER-<job id>/` | per-job temp space in the compute node's RAM: SAM 2 frames, `TMPDIR` |
 | `/disk/scratch/$USER/grounded-hf/` | node-local copy of the weights, refreshed by each model job |
 
 The repo checkout and `ASSETS` must be on a filesystem that every compute node sees (the shared Lustre filesystem
-is fine: jobs read a few large files there and write small outputs). Job scratch is the opposite: it must be
-node-local disk. The image build unpacks ~20-30 GB there, and Apptainer does not support `--fakeroot` builds with
-`APPTAINER_TMPDIR` on Lustre, GPFS or NFS. That is also why the build does not run inside the repo checkout. Every
-job empties its scratch folder at start and deletes it at exit, including on `scancel` or a time limit. This
-follows `../Tencent_Project` and Echo, which build in `/disk/scratch` too.
+is fine: jobs read a few large files there and write small outputs). Job temp space is the opposite: it must be on
+the node. `/disk/scratch` and `/tmp` on the nodes can be full, so jobs use `/dev/shm` (RAM, counted against the job's
+`--mem`; a few MB for the bundled clips). Every job empties its folder at start and deletes it at exit, including on
+`scancel` or a time limit.
 
 Jobs that load models first copy the weights to `/disk/scratch/$USER/grounded-hf` on their node (`rsync` under
 `flock`, only what changed; kept between jobs), because memory-mapping them over Lustre is slow. `STAGE=0` reads them
-in place; a node with too little free space also falls back to reading in place.
+in place; a node with too little free space on `/disk/scratch` falls back to reading in place.
 
 `ASSETS` must be on a filesystem that every compute node sees. It is separate from other projects' assets, so
 images and weights never collide. Weights and images are never committed or copied into `web/assets/` or the
@@ -35,7 +34,8 @@ both override the header. `submit.py` prints the partition and reads its time li
 
 | Job (`tools/slurm/`) | Does |
 |---|---|
-| `build_image.sbatch` | builds `grounded-ml.sif` from `grounded-ml.def` (CPU job; needs internet on the node) |
+| `build_image_local.sh` | builds `grounded-ml.sif` from `grounded-ml.def` on a workstation (the cluster's scratch is full) |
+| `build_image.sbatch` | the same build on a compute node, when `/disk/scratch` has ~30 GB free |
 | `fetch_weights.sbatch` | downloads SAM 2.1 large + small and MoGe-2 into `hf/` (the only online job) |
 | `segment.sbatch` | `segment_sam2.py` on one clip → `artifacts/cluster/segment/<name>/mask.webm` + `mask.json` |
 | `validate.sbatch` | `validate_sam2.py`: SAM 2 vs DAVIS manual masks, overlays, prepare runs → `artifacts/cluster/validate/` |
@@ -52,15 +52,25 @@ git-ignored folder of the checkout such as `scenes/inputs/`, and pass paths rela
 
 ## 2. Build the image (once, and after any `requirements*.txt` change)
 
+The build unpacks ~20-30 GB, and Apptainer cannot build with `--fakeroot` on Lustre or NFS. The cluster's node-local
+`/disk/scratch` was full when checked, so build on a workstation (Linux, x86-64) and copy the image over:
+
 ```sh
-sbatch tools/slurm/build_image.sbatch
-cat grounded-build-<jobid>.out          # ends with the build date and the .sif listing
+# once, on Ubuntu (https://apptainer.org/docs/admin/latest/installation.html)
+sudo add-apt-repository -y ppa:apptainer/ppa && sudo apt update && sudo apt install -y apptainer
+
+tools/slurm/build_image_local.sh                     # -> artifacts/image/grounded-ml.sif (~30 GB free needed)
+rsync -av --progress artifacts/image/grounded-ml.sif <cluster>:grounded_assets/
 ```
 
-It builds with `--fakeroot`, writes to `$SIF.tmp` and replaces the image only after a successful build. The image
-installs the torch build from the `cu132` index. If `nvidia-smi` on a GPU node shows an older driver, change the
-index in `grounded-ml.def` (e.g. `cu128`) and rebuild; jobs with `DEVICE=cuda` stop early with that hint if torch
-cannot see the GPU. The build space is the job's scratch folder (see above). `/opt/req/pip-freeze.txt` inside the image records the exact versions.
+The script builds in `artifacts/image/build-tmp` (emptied before and after), not `/tmp`, which is often a small
+in-memory tmpfs. Ubuntu 24.04 and later restrict the unprivileged user namespaces that `--fakeroot` uses. If the build
+fails for that reason, rerun with `SUDO=1` to build as root. When `/disk/scratch` on the nodes has ~30 GB free again,
+`sbatch tools/slurm/build_image.sbatch` builds there instead.
+
+The image installs the torch build from the `cu132` index. If `nvidia-smi` on a GPU node shows an older driver, change
+the index in `grounded-ml.def` (e.g. `cu128`) and rebuild; jobs with `DEVICE=cuda` stop early with that hint if torch
+cannot see the GPU. `/opt/req/pip-freeze.txt` inside the image records the exact versions.
 
 ## 3. Fetch the weights (once)
 

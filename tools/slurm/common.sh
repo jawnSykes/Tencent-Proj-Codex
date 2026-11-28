@@ -2,16 +2,16 @@
 # assets directory mounted. ASSETS (default ~/grounded_assets) holds the image (grounded-ml.sif; SIF overrides it)
 # and the model weights (hf/). See docs/CLUSTER.md.
 # ONLINE=1 allows downloads (fetch_weights.sbatch only). NEED_CUDA=1 stops the job early when torch cannot use the GPU.
-# NEED_IMAGE=0 (build_image.sbatch) stops after the scratch setup: no image, weights or torch checks.
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}"
 ASSETS="${ASSETS:-$HOME/grounded_assets}"
 SIF="${SIF:-$ASSETS/grounded-ml.sif}"
 die() { echo "error: $*" >&2; exit 1; }
 [[ -f tools/segment_sam2.py ]] || die "submit from the repository root (no tools/segment_sam2.py in $PWD)"
 
-# Job scratch on the node's local disk (as in ../Tencent_Project and Echo): never the node's /tmp or Lustre.
-# Each job's folder is emptied at start and removed at exit (also on scancel / time limit).
-JOB_SCRATCH="/disk/scratch/$USER/grounded/${SLURM_JOB_ID:-local-$$}"
+# Job temp space (SAM 2 frame JPEGs, Python tempfiles; a few MB to a few hundred MB) in node-local RAM: the node's
+# /tmp and /disk/scratch can be full, and Lustre is slow. /dev/shm counts against the job's --mem. Each job's
+# folder is emptied at start and removed at exit (also on scancel / time limit).
+JOB_SCRATCH="/dev/shm/grounded-$USER-${SLURM_JOB_ID:-local-$$}"
 rm -rf "$JOB_SCRATCH"
 mkdir -p "$JOB_SCRATCH/tmp" || die "cannot create $JOB_SCRATCH on $(hostname)"
 trap 'rm -rf "$JOB_SCRATCH"' EXIT
@@ -19,9 +19,7 @@ trap 'exit 143' TERM INT           # Slurm sends TERM on scancel / time limit: e
 export APPTAINER_TMPDIR="$JOB_SCRATCH/tmp" APPTAINER_CACHEDIR="$JOB_SCRATCH/cache"
 export APPTAINERENV_TMPDIR="$JOB_SCRATCH/tmp"    # TMPDIR inside the image: Python tempfiles, SAM 2 frames
 echo "$(hostname) | job ${SLURM_JOB_ID:-local} | scratch $JOB_SCRATCH ($(df -h --output=avail "$JOB_SCRATCH" | tail -1 | tr -d ' ') free)"
-[[ "${NEED_IMAGE:-1}" == 1 ]] || return 0
-
-[[ -f "$SIF" ]] || die "no job image at $SIF: run 'sbatch tools/slurm/build_image.sbatch' first (docs/CLUSTER.md, step 2)"
+[[ -f "$SIF" ]] || die "no job image at $SIF: build it (tools/slurm/build_image_local.sh, then rsync) first (docs/CLUSTER.md, step 2)"
 
 # Set here, not inherited, so a stale value in the submitting shell cannot break the job.
 export HF_HOME="$ASSETS/hf" TORCH_HOME="$ASSETS/torch"

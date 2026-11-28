@@ -4,6 +4,17 @@ Written 2026-11-28, at the end of the SAM 2 work. Read `AGENTS.md`, `HANDOFF.md`
 first. Branch: `feat/static-bg-calib-and-masking`. Do not push, publish or submit cluster jobs unless the user asks;
 the user runs the cluster commands and pastes the logs.
 
+## Progress (2026-11-28)
+
+Steps 1–3 are implemented on this branch: `requirements-depthpro2.txt` (timm 1.0.31, `depth_pro_2` @ aa389cb; it
+installs beside torch 2.15.0 / Python 3.12 without changing torch), the image and `%test` import, the CDN download in
+`precache_weights.py` and `fetch_weights.sbatch` (`DEPTHPRO2_SIZES`, default `l`), `--depth-backend depthpro2` with
+`run_depthpro2` / `estimate_calibration` in `calibrate_background.py`, `tools/compare_depth_backends.py`,
+`tools/slurm/depth.sbatch` and `submit.py depth`. Upstream caches CDN weights through `torch.hub`
+(`$TORCH_HOME/hub/checkpoints`); here they live in `$HF_HOME/depthpro2/` so the jobs stage them, and the config is
+pointed at those files. The cache file is `depthpro2-<size>.npz`, not `depthpro2.npz`. Step 4 (the gate) waits for
+cluster results. The user accepted the research-only, non-commercial weights licence on 2026-11-28.
+
 ## Where things stand
 
 - **MoGe-2 calibration** (`tools/calibrate_background.py`) turns a static-camera background video into a local scene:

@@ -71,20 +71,157 @@ def median_frame(path: Path, samples: int) -> np.ndarray:
     return np.median(np.stack(frames), axis=0).astype(np.uint8)
 
 
-def run_moge(rgb: np.ndarray, model_name: str, device: str) -> dict:
-    """MoGe-2 output as numpy: points (H,W,3, OpenCV camera, metres), mask, intrinsics (normalised), normal."""
+def pick_device(device: str) -> str:
+    if device != "auto":
+        return device
+    import torch
+
+    return "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+
+
+def load_moge(model_name: str, device: str):
+    """A callable rgb -> run_moge's dict, with the model loaded once (comparison runs reuse it per frame)."""
     import torch
     from moge.model.v2 import MoGeModel
 
-    if device == "auto":
-        device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    device = pick_device(device)
     model = MoGeModel.from_pretrained(model_name).to(device).eval()
-    image = torch.tensor(rgb / 255.0, dtype=torch.float32, device=device).permute(2, 0, 1)
-    started = time.time()
-    with torch.no_grad():
-        output = model.infer(image, use_fp16=device == "cuda")
-    print(f"MoGe-2 inference {time.time() - started:.1f}s on {device}")
-    return {key: value.detach().cpu().numpy() for key, value in output.items()}
+
+    def infer(rgb: np.ndarray) -> dict:
+        image = torch.tensor(rgb / 255.0, dtype=torch.float32, device=device).permute(2, 0, 1)
+        started = time.time()
+        with torch.no_grad():
+            output = model.infer(image, use_fp16=device == "cuda")
+        print(f"MoGe-2 inference {time.time() - started:.1f}s on {device}")
+        return {key: value.detach().cpu().numpy() for key, value in output.items()}
+
+    return infer
+
+
+def run_moge(rgb: np.ndarray, model_name: str, device: str) -> dict:
+    """MoGe-2 output as numpy: points (H,W,3, OpenCV camera, metres), mask, intrinsics (normalised), normal."""
+    return load_moge(model_name, device)(rgb)
+
+
+# ---------------------------------------------------------------- Depth Pro 2
+
+DEPTHPRO2_SIZES = ("s", "b", "l", "h")
+DEFAULT_DEPTHPRO2 = "l"
+DEPTHPRO2_FAR = 200.0   # metres; Depth Pro 2 returns inf (or kilometres) for sky, which must not reach the plane fit
+
+
+def depthpro2_weights_dir() -> Path:
+    """Where fetch_weights / precache_weights.py put the Depth Pro 2 checkpoints: $DEPTHPRO2_DIR, else $HF_HOME/depthpro2
+    (inside HF_HOME so the cluster jobs stage them to node-local disk with the other weights)."""
+    import os
+
+    if os.environ.get("DEPTHPRO2_DIR"):
+        return Path(os.environ["DEPTHPRO2_DIR"]).expanduser()
+    return Path(os.environ.get("HF_HOME", "~/.cache/huggingface")).expanduser() / "depthpro2"
+
+
+def points_from_depth(depth: np.ndarray, f_px: float) -> np.ndarray:
+    """Unproject optical-axis depth (H, W) with K = (f, f, W/2, H/2) to OpenCV camera points (x right, y down, z
+    forward). Pixel centres sit at integer + 0.5, so the principal point W/2, H/2 is the image centre, as the app assumes."""
+    h, w = depth.shape
+    ys, xs = np.mgrid[0:h, 0:w].astype(np.float64)
+    z = depth.astype(np.float64)
+    return np.stack([(xs + 0.5 - w / 2) * z / f_px, (ys + 0.5 - h / 2) * z / f_px, z], axis=-1)
+
+
+def normals_from_points(points: np.ndarray, valid: np.ndarray, step: int | None = None) -> np.ndarray:
+    """Unit surface normals from a point map: cross product of central differences `step` pixels apart, oriented
+    towards the camera (n . X < 0), so an upward ground normal has y < 0 like MoGe's. Pixels whose neighbours are
+    invalid get a zero normal and never count as ground candidates."""
+    h, w = points.shape[:2]
+    k = step or max(1, round(min(h, w) / 360))
+    ok = valid.copy()
+    du = np.zeros_like(points)
+    dv = np.zeros_like(points)
+    du[:, k:-k] = points[:, 2 * k:] - points[:, :-2 * k]
+    dv[k:-k] = points[2 * k:] - points[:-2 * k]
+    for shift, axis in ((k, 1), (-k, 1), (k, 0), (-k, 0)):
+        ok &= np.roll(valid, shift, axis=axis)
+    ok[:, :k] = ok[:, -k:] = ok[:k] = ok[-k:] = False
+    n = np.cross(du, dv)
+    norm = np.linalg.norm(n, axis=-1, keepdims=True)
+    ok &= norm[..., 0] > 0
+    n = np.where(ok[..., None], n / np.maximum(norm, 1e-12), 0.0)
+    n *= np.where((n * points).sum(-1, keepdims=True) > 0, -1.0, 1.0)
+    return n
+
+
+def depthpro2_geometry(depth: np.ndarray, f_px: float, far: float = DEPTHPRO2_FAR) -> dict:
+    """Depth Pro 2 depth + focal length -> the dict run_moge returns (points, mask, intrinsics, normal), plus the raw
+    depth and focal. Sky and anything beyond `far` metres are masked out."""
+    h, w = depth.shape
+    depth = np.asarray(depth, np.float64)
+    mask = np.isfinite(depth) & (depth > 0) & (depth < far)
+    points = points_from_depth(np.where(mask, depth, 0.0), f_px)
+    intrinsics = np.array([[f_px / w, 0, 0.5], [0, f_px / h, 0.5], [0, 0, 1]])
+    return {"points": points.astype(np.float32), "mask": mask, "intrinsics": intrinsics,
+            "normal": normals_from_points(points, mask).astype(np.float32), "depth": np.where(mask, depth, np.inf).astype(np.float32),
+            "focallength_px": np.float64(f_px)}
+
+
+def depthpro2_config(size: str, weights: Path | None = None):
+    """The upstream preset with its checkpoint URLs replaced by local files where they exist. Offline jobs have no
+    other source; online, a missing file downloads to $TORCH_HOME/hub/checkpoints as upstream does."""
+    import dataclasses
+    import os
+
+    from depth_pro_2 import PRESETS
+
+    config = PRESETS[f"depthpro2-{size}"]
+    weights = weights or depthpro2_weights_dir()
+    changes = {}
+    for field in ("checkpoint_uri", "fov_checkpoint_uri"):
+        local = weights / getattr(config, field).rsplit("/", 1)[-1]
+        if local.is_file():
+            changes[field] = str(local)
+        elif os.environ.get("HF_HUB_OFFLINE") == "1":
+            raise SystemExit(f"Depth Pro 2 weight {local} is missing and downloads are off: run fetch_weights "
+                             "(DEPTHPRO2_SIZES) or tools/slurm/precache_weights.py --depthpro2 " + size)
+    return dataclasses.replace(config, **changes)
+
+
+def load_depthpro2(size: str, device: str, far: float = DEPTHPRO2_FAR):
+    """(infer(rgb) -> geometry dict, infer_video(list of rgb, window) -> list of geometry dicts), model loaded once.
+    Frames are passed at full resolution: Depth Pro 2 works at the input size and its focal is in input pixels."""
+    from depth_pro_2 import create_model_and_transforms
+
+    device = pick_device(device)
+    model, transform = create_model_and_transforms(depthpro2_config(size), device=device)
+
+    def to_numpy(prediction) -> dict:
+        if prediction["depth"] is None:
+            raise SystemExit("Depth Pro 2 returned no metric depth: its FOV estimator weights are missing")
+        return depthpro2_geometry(prediction["depth"].float().cpu().numpy(), float(prediction["focallength_px"]), far)
+
+    def infer(rgb: np.ndarray) -> dict:
+        started = time.time()
+        prediction = model.infer(transform(np.ascontiguousarray(rgb)))
+        if device == "cuda":
+            import torch
+
+            torch.cuda.synchronize()
+        print(f"Depth Pro 2 ({size}) inference {time.time() - started:.1f}s on {device}")
+        return to_numpy(prediction)
+
+    def infer_video(frames: list, window: int = 16) -> list:
+        started = time.time()
+        overlap = min(4, window // 4)   # upstream default is window 16, overlap 4
+        out = [to_numpy(p) for p in model.infer_video((transform(np.ascontiguousarray(f)) for f in frames),
+                                                       window=window, overlap=overlap)]
+        print(f"Depth Pro 2 ({size}) video, {len(frames)} frames, window {window}: {time.time() - started:.1f}s on {device}")
+        return out
+
+    return infer, infer_video
+
+
+def run_depthpro2(rgb: np.ndarray, size: str, device: str, far: float = DEPTHPRO2_FAR) -> dict:
+    """Depth Pro 2 output in run_moge's form: points (H,W,3, OpenCV camera, metres), mask, intrinsics, normal."""
+    return load_depthpro2(size, device, far)[0](rgb)
 
 
 # ---------------------------------------------------------------- ground plane
@@ -293,6 +430,68 @@ def upsert_catalog(entry: dict):
     path.write_text(json.dumps(catalog, indent=2) + "\n")
 
 
+def backend_label(args) -> str:
+    return "MoGe-2" if args.depth_backend == "moge" else f"Depth Pro 2 ({args.depthpro2_size.upper()})"
+
+
+def backend_model(args) -> str:
+    return args.model if args.depth_backend == "moge" else f"depthpro2-{args.depthpro2_size}"
+
+
+def backend_cache_name(args) -> str:
+    return "moge.npz" if args.depth_backend == "moge" else f"depthpro2-{args.depthpro2_size}.npz"
+
+
+def estimate_calibration(geometry: dict, rng: np.random.Generator, ground_top: float = 0.45, polygon=None) -> dict:
+    """Ground plane and app camera from one backend's geometry dict (run_moge / depthpro2_geometry form).
+
+    Returns points, valid, K, ground (inlier pixels), method, frame, camera, d (plane height) and ground_error (median
+    metres between the app's ground unprojection and the backend's own ground points). Raises SystemExit when no
+    plane or camera can be fitted, as calibrate() always has."""
+    points = geometry["points"].astype(np.float64)
+    H, W = points.shape[:2]
+    valid = geometry["mask"].astype(bool) & np.isfinite(points).all(-1)
+    points[~valid] = 0.0
+    K = geometry["intrinsics"].astype(np.float64)
+    if abs(K[0, 2] - 0.5) > 0.02 or abs(K[1, 2] - 0.5) > 0.02:
+        print(f"warning: principal point {K[0, 2]:.3f}, {K[1, 2]:.3f} is off-centre; the app assumes the image centre")
+
+    rows = np.arange(H)[:, None] >= int(ground_top * H)
+    if polygon is not None:
+        region = np.zeros((H, W), np.uint8)
+        cv2.fillPoly(region, [np.asarray(polygon).round().astype(np.int32)], 1)
+        candidates = valid & region.astype(bool)
+        method = "polygon"
+    elif "normal" in geometry:
+        normals = geometry["normal"].astype(np.float64)
+        lower = valid & rows
+        up = dominant_up_normal(normals[lower], rng)
+        candidates = lower & (normals @ up > math.cos(math.radians(20)))
+        method = "dominant upward normal in the lower image"
+    else:
+        candidates = valid & rows
+        method = "lower image"
+    n_up, d, inliers = fit_plane(points[candidates], rng)
+    ground = np.zeros((H, W), bool)
+    ground[candidates] = inliers
+    frame = GroundFrame.from_plane(n_up, d)
+    camera = app_camera(frame, K)
+    if abs(camera["roll"]) > 45:
+        raise SystemExit(f"roll {camera['roll']:.1f} deg is beyond the app's +-45 deg range")
+
+    size = output_size(W, H)
+    ys, xs = np.nonzero(ground)
+    pick = rng.choice(len(ys), min(2000, len(ys)), replace=False)
+    errors = []
+    for y, x in zip(ys[pick], xs[pick]):
+        g = unproject_ground(((x + 0.5) / W, (y + 0.5) / H), camera, size)
+        if g is not None:
+            p = frame.to_app(points[y, x], camera["distance"])[0]
+            errors.append(math.hypot(g[0] - p[0], g[1] - p[2]))
+    return dict(points=points, valid=valid, K=K, ground=ground, method=method, frame=frame, camera=camera, d=d,
+                ground_error=float(np.median(errors)) if errors else float("nan"))
+
+
 # ---------------------------------------------------------------- main
 
 def calibrate(args):
@@ -308,64 +507,32 @@ def calibrate(args):
 
     cache = CACHE / scene_id
     cache.mkdir(parents=True, exist_ok=True)
-    reference_path, moge_path = cache / "median.png", cache / "moge.npz"
-    if reference_path.exists() and moge_path.exists() and not args.force:
+    reference_path = cache / "median.png"
+    geometry_path = cache / backend_cache_name(args)
+    if reference_path.exists() and geometry_path.exists() and not args.force:
         reference = cv2.cvtColor(cv2.imread(str(reference_path)), cv2.COLOR_BGR2RGB)
-        moge = dict(np.load(moge_path))
-        print(f"using cached median frame and MoGe output in {cache.relative_to(ROOT)}")
+        geometry = dict(np.load(geometry_path))
+        print(f"using cached median frame and {geometry_path.name} in {cache.relative_to(ROOT)}")
     else:
         reference = median_frame(source, args.samples)
         cv2.imwrite(str(reference_path), cv2.cvtColor(reference, cv2.COLOR_RGB2BGR))
-        moge = run_moge(reference, args.model, args.device)
-        np.savez_compressed(moge_path, **moge)
+        if args.depth_backend == "moge":
+            geometry = run_moge(reference, args.model, args.device)
+        else:
+            geometry = run_depthpro2(reference, args.depthpro2_size, args.device)
+        np.savez_compressed(geometry_path, **geometry)
 
     H, W = reference.shape[:2]
-    points = moge["points"].astype(np.float64)
-    valid = moge["mask"].astype(bool) & np.isfinite(points).all(-1)
-    points[~valid] = 0.0
-    K = moge["intrinsics"].astype(np.float64)
-    if abs(K[0, 2] - 0.5) > 0.02 or abs(K[1, 2] - 0.5) > 0.02:
-        print(f"warning: principal point {K[0, 2]:.3f}, {K[1, 2]:.3f} is off-centre; the app assumes the image centre")
-
-    # ground candidates
-    rows = np.arange(H)[:, None] >= int(args.ground_top * H)
+    polygon = None
     if args.ground_polygon:
         spec = json.loads(Path(args.ground_polygon).read_text())
         polygon = np.asarray(spec["polygon"], float)
         if "image_size" in spec:
             polygon *= np.array([W, H]) / np.asarray(spec["image_size"], float)
-        region = np.zeros((H, W), np.uint8)
-        cv2.fillPoly(region, [polygon.round().astype(np.int32)], 1)
-        candidates = valid & region.astype(bool)
-        method = "polygon"
-    elif "normal" in moge:
-        normals = moge["normal"].astype(np.float64)
-        lower = valid & rows
-        up = dominant_up_normal(normals[lower], rng)
-        candidates = lower & (normals @ up > math.cos(math.radians(20)))
-        method = "dominant upward normal in the lower image"
-    else:
-        candidates = valid & rows
-        method = "lower image"
-    n_up, d, inliers = fit_plane(points[candidates], rng)
-    ground = np.zeros((H, W), bool)
-    ground[candidates] = inliers
-    frame = GroundFrame.from_plane(n_up, d)
-    camera = app_camera(frame, K)
+    fit = estimate_calibration(geometry, rng, args.ground_top, polygon)
+    points, valid, ground, frame, camera, d = (fit[k] for k in ("points", "valid", "ground", "frame", "camera", "d"))
+    method, ground_error = fit["method"], fit["ground_error"]
     size = output_size(W, H)
-    if abs(camera["roll"]) > 45:
-        raise SystemExit(f"roll {camera['roll']:.1f} deg is beyond the app's +-45 deg range")
-
-    # agreement between the fitted plane and MoGe's own ground points, in metres
-    ys, xs = np.nonzero(ground)
-    pick = rng.choice(len(ys), min(2000, len(ys)), replace=False)
-    errors = []
-    for y, x in zip(ys[pick], xs[pick]):
-        g = unproject_ground(((x + 0.5) / W, (y + 0.5) / H), camera, size)
-        if g is not None:
-            p = frame.to_app(points[y, x], camera["distance"])[0]
-            errors.append(math.hypot(g[0] - p[0], g[1] - p[2]))
-    ground_error = float(np.median(errors)) if errors else float("nan")
 
     depth, occ_range, occ_fraction = depth_layer(points, valid, frame, args.occluder_min_height, size)
     position = start_position(points, ground, frame, camera, (W, H),
@@ -393,10 +560,11 @@ def calibrate(args):
     scene["occlusion"] = {"enabled": depth is not None, **occ_range, "softness": 0.12}
     scene["media"] = {"background": "background.webm", **subject_media, **({"depth": "depth.png"} if depth is not None else {})}
     scene["preparation"] = {
-        "method": "tools/calibrate_background.py: temporal-median reference, MoGe-2 point map and intrinsics, RANSAC ground plane",
+        "method": f"tools/calibrate_background.py: temporal-median reference, {backend_label(args)} point map and intrinsics, "
+                  "RANSAC ground plane",
         "background": {"source": source.name, "start": args.start, "duration": duration, "sourceFps": round(info["fps"], 3),
                        "medianSamples": args.samples},
-        "calibration": {"model": args.model, "groundSelection": method, "groundInlierPixels": int(ground.sum()),
+        "calibration": {"model": backend_model(args), "depthBackend": args.depth_backend, "groundSelection": method, "groundInlierPixels": int(ground.sum()),
                         "planeHeight": round(d, 4), "pitch": round(camera["pitch"], 3), "roll": round(camera["roll"], 3),
                         "fov": round(camera["fov"], 3), "medianGroundErrorMetres": round(ground_error, 4),
                         "occluderMinHeight": args.occluder_min_height, "occluderFraction": round(occ_fraction, 4)},
@@ -407,7 +575,7 @@ def calibrate(args):
     }
     (out / "scene.json").write_text(json.dumps(scene, indent=2) + "\n")
     upsert_catalog({"id": scene_id, "title": title,
-                    "description": f"Your background ({source.name}), calibrated with MoGe-2. {subject_manifest['name']} subject.",
+                    "description": f"Your background ({source.name}), calibrated with {backend_label(args)}. {subject_manifest['name']} subject.",
                     "motion": {"dog": "Walking dog", "camel": "Walking camel", "performer": "Spinning performer"}[args.subject],
                     "kind": "local", "manifest": f"assets/local-scenes/{scene_id}/scene.json",
                     "poster": f"assets/local-scenes/{scene_id}/poster.jpg"})
@@ -430,10 +598,14 @@ def main(argv=None):
     parser.add_argument("--ground-polygon", help='JSON {"polygon": [[x, y], ...], "image_size": [w, h]} restricting the ground')
     parser.add_argument("--ground-top", type=float, default=0.45, help="ground search starts this far down the image (0..1)")
     parser.add_argument("--occluder-min-height", type=float, default=0.15, help="metres above the plane that count as occluders")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--depth-backend", choices=["moge", "depthpro2"], default="moge",
+                        help="monocular geometry model (Depth Pro 2 weights are research-only; see THIRD_PARTY.md)")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="MoGe-2 model (with --depth-backend moge)")
+    parser.add_argument("--depthpro2-size", choices=DEPTHPRO2_SIZES, default=DEFAULT_DEPTHPRO2,
+                        help="Depth Pro 2 model size (with --depth-backend depthpro2)")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--force", action="store_true", help="recompute the median frame and MoGe output")
+    parser.add_argument("--force", action="store_true", help="recompute the median frame and the depth-model output")
     calibrate(parser.parse_args(argv))
 
 

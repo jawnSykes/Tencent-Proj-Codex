@@ -198,6 +198,8 @@ It takes a temporal median of sampled frames (removing passers-by), runs MoGe-2 
 
 Limits: monocular scale is approximate (subject size can be off by roughly 10–20%), the depth layer is still (moving people and cars are not occluders), the camera must not move, and the printed *median ground disagreement* compares the plane with MoGe's own points, not ground truth.
 
+**Depth Pro 2 backend (under evaluation).** `--depth-backend depthpro2 [--depthpro2-size s|b|l|h]` swaps MoGe-2 for Apple's Depth Pro 2 (`requirements-depthpro2.txt`). Its metric depth is unprojected with its estimated focal length, sky and anything beyond 200 m are masked, and normals come from the point map, so the same ground selection, plane fit and scene products follow. Its output is cached as `depthpro2-<size>.npz` beside `moge.npz`. Use a different `--id` to keep a MoGe-2 scene of the same clip. Depth Pro 2 weights are research-only and download from Apple's CDN (`tools/slurm/precache_weights.py --sam2 --depthpro2 l`; see THIRD_PARTY.md). MoGe-2 stays the default until the comparison in [VALIDATION.md](VALIDATION.md) says otherwise. `tools/compare_depth_backends.py` runs both backends on the median frame, single frames and a video window, and reports calibration stability ([CLUSTER.md](CLUSTER.md)).
+
 ## Rebuild the real examples
 
 The prepared videos are bundled, so running the app needs no dataset download or Python packages. To regenerate them from their credited original sources:

@@ -145,5 +145,155 @@ class CameraFit(unittest.TestCase):
             self.assertAlmostEqual(depth, js["depth"], places=9)
 
 
+def plane_depth(n_up, d, focal, width, height, sky_rows=0):
+    """Optical-axis depth of the plane n.X + d = 0 for every pixel (inf where the ray misses it, and for sky rows)."""
+    ys, xs = np.mgrid[0:height, 0:width]
+    rays = np.stack([(xs + 0.5 - width / 2) / focal, (ys + 0.5 - height / 2) / focal, np.ones((height, width))], axis=-1)
+    t = -d / (rays @ n_up)
+    depth = np.where(t > 0, t, np.inf)
+    depth[:sky_rows] = np.inf
+    return depth
+
+
+class FakeTensor:
+    def __init__(self, value):
+        self.value = np.asarray(value)
+
+    def float(self):
+        return self
+
+    def cpu(self):
+        return self
+
+    def numpy(self):
+        return self.value
+
+    def __float__(self):
+        return float(self.value)
+
+
+class DepthPro2Backend(unittest.TestCase):
+    """The Depth Pro 2 path without weights or torch: depth -> run_moge-style dict -> the same calibration."""
+
+    def setUp(self):
+        self.w, self.h = 480, 270
+        self.fov = 40.0
+        self.focal = self.h / (2 * math.tan(math.radians(self.fov) / 2))
+
+    def test_unprojection_inverts_the_pinhole_projection(self):
+        depth = np.random.default_rng(1).uniform(1, 30, (self.h, self.w))
+        points = cb.points_from_depth(depth, self.focal)
+        np.testing.assert_allclose(points[..., 2], depth)
+        ys, xs = np.mgrid[0:self.h, 0:self.w]
+        np.testing.assert_allclose(self.focal * points[..., 0] / points[..., 2] + self.w / 2, xs + 0.5, atol=1e-9)
+        np.testing.assert_allclose(self.focal * points[..., 1] / points[..., 2] + self.h / 2, ys + 0.5, atol=1e-9)
+
+    def test_point_map_normals_point_up_and_towards_the_camera(self):
+        n_up, d = synthetic_camera(2.0, 15.0, 5.0)
+        depth = plane_depth(n_up, d, self.focal, self.w, self.h)
+        geometry = cb.depthpro2_geometry(depth, self.focal)
+        normal, ok = geometry["normal"], np.linalg.norm(geometry["normal"], axis=-1) > 0
+        self.assertGreater(ok[self.h // 2:].mean(), 0.9)
+        self.assertGreater((normal[ok] @ n_up).min(), math.cos(math.radians(0.5)))
+        self.assertTrue((normal[ok][:, 1] < 0).all(), "upward normals have y < 0, as MoGe's do")
+        self.assertTrue(((normal * geometry["points"]).sum(-1)[ok] < 0).all())
+        self.assertFalse(ok[:, :1].any() or ok[-1:].any(), "border pixels have no central difference")
+
+    def test_geometry_dict_matches_moge_and_drops_sky_and_far_values(self):
+        n_up, d = synthetic_camera(1.5, 4.0, 0.0)
+        depth = plane_depth(n_up, d, self.focal, self.w, self.h, sky_rows=40)
+        depth[100, 100] = 5000.0                               # kilometres away: masked like sky
+        geometry = cb.depthpro2_geometry(depth, self.focal)
+        self.assertLessEqual({"points", "mask", "intrinsics", "normal"}, set(geometry))
+        self.assertEqual(geometry["points"].shape, (self.h, self.w, 3))
+        self.assertEqual(geometry["normal"].shape, (self.h, self.w, 3))
+        self.assertEqual(geometry["mask"].dtype, bool)
+        self.assertFalse(geometry["mask"][:40].any() or geometry["mask"][100, 100])
+        self.assertTrue(np.isfinite(geometry["points"]).all(), "masked pixels carry zeros, not inf")
+        K = geometry["intrinsics"]
+        self.assertAlmostEqual(K[0, 0], self.focal / self.w)
+        self.assertAlmostEqual(K[1, 1], self.focal / self.h)
+        self.assertEqual((K[0, 2], K[1, 2]), (0.5, 0.5))
+
+    def test_calibration_from_depth_recovers_the_camera(self):
+        for height, pitch, roll in [(1.4, 6.0, 0.0), (8.0, 25.0, -4.0), (3.0, 12.0, 3.0)]:
+            n_up, d = synthetic_camera(height, pitch, roll)
+            depth = plane_depth(n_up, d, self.focal, self.w, self.h, sky_rows=self.h // 4)
+            geometry = cb.depthpro2_geometry(depth, self.focal)
+            fit = cb.estimate_calibration(geometry, np.random.default_rng(7))
+            self.assertEqual(fit["method"], "dominant upward normal in the lower image")
+            self.assertAlmostEqual(fit["camera"]["height"], height, delta=1e-3 * height)
+            self.assertAlmostEqual(fit["camera"]["pitch"], pitch, delta=0.05)
+            self.assertAlmostEqual(fit["camera"]["roll"], roll, delta=0.05)
+            self.assertAlmostEqual(fit["camera"]["fov"], self.fov, places=6)
+            self.assertLess(fit["ground_error"], 1e-3 * height)
+
+    def test_config_uses_local_checkpoints_and_refuses_missing_ones_offline(self):
+        import dataclasses
+        import tempfile
+        import types
+        from unittest import mock
+
+        @dataclasses.dataclass
+        class Config:
+            checkpoint_uri: str = "https://cdn.example/m/depthpro2-l-abc.pt"
+            fov_checkpoint_uri: str = "https://cdn.example/m/depthpro2-fov-def.pt"
+
+        stub = types.SimpleNamespace(PRESETS={"depthpro2-l": Config()})
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(sys.modules, {"depth_pro_2": stub}):
+            weights = Path(folder)
+            (weights / "depthpro2-l-abc.pt").write_bytes(b"x")
+            with mock.patch.dict("os.environ", {"HF_HUB_OFFLINE": "0"}):
+                config = cb.depthpro2_config("l", weights)
+            self.assertEqual(config.checkpoint_uri, str(weights / "depthpro2-l-abc.pt"))
+            self.assertTrue(config.fov_checkpoint_uri.startswith("https://"), "online: upstream downloads the rest")
+            with mock.patch.dict("os.environ", {"HF_HUB_OFFLINE": "1"}), self.assertRaises(SystemExit):
+                cb.depthpro2_config("l", weights)
+            (weights / "depthpro2-fov-def.pt").write_bytes(b"x")
+            with mock.patch.dict("os.environ", {"HF_HUB_OFFLINE": "1"}):
+                self.assertEqual(cb.depthpro2_config("l", weights).fov_checkpoint_uri, str(weights / "depthpro2-fov-def.pt"))
+            with mock.patch.dict("os.environ", {"DEPTHPRO2_DIR": folder}):
+                self.assertEqual(cb.depthpro2_weights_dir(), weights)
+
+    def test_loader_wraps_the_upstream_api(self):
+        import types
+        from unittest import mock
+
+        n_up, d = synthetic_camera(2.0, 10.0, 0.0)
+        depth = plane_depth(n_up, d, self.focal, self.w, self.h)
+        calls = []
+
+        class Model:
+            def infer(self, x, f_px=None):
+                calls.append(("infer", x))
+                return {"depth": FakeTensor(depth), "focallength_px": FakeTensor(self_focal)}
+
+            def infer_video(self, frames, window, overlap):
+                frames = list(frames)
+                calls.append(("video", len(frames), window, overlap))
+                return [{"depth": FakeTensor(depth), "focallength_px": FakeTensor(self_focal)} for _ in frames]
+
+        self_focal = self.focal
+        stub = types.SimpleNamespace(create_model_and_transforms=lambda config, device: (Model(), lambda rgb: rgb.shape))
+        rgb = np.zeros((self.h, self.w, 3), np.uint8)
+        with mock.patch.dict(sys.modules, {"depth_pro_2": stub}), mock.patch.object(cb, "depthpro2_config", lambda size: size):
+            infer, infer_video = cb.load_depthpro2("l", "cpu")
+            geometry = infer(rgb)
+            video = infer_video([rgb] * 5, window=16)
+        self.assertEqual(calls[0], ("infer", (self.h, self.w, 3)), "frames go in at full resolution")
+        self.assertEqual(calls[1], ("video", 5, 16, 4))
+        self.assertEqual(len(video), 5)
+        self.assertAlmostEqual(geometry["intrinsics"][1, 1] * self.h, self.focal)
+
+        class NoFov(Model):
+            def infer(self, x, f_px=None):
+                return {"depth": None, "focallength_px": None}
+
+        stub.create_model_and_transforms = lambda config, device: (NoFov(), lambda rgb: rgb)
+        with mock.patch.dict(sys.modules, {"depth_pro_2": stub}), mock.patch.object(cb, "depthpro2_config", lambda size: size):
+            with self.assertRaises(SystemExit):
+                cb.load_depthpro2("l", "cpu")[0](rgb)
+
+
 if __name__ == "__main__":
     unittest.main()

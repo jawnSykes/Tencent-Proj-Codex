@@ -1,8 +1,9 @@
 # Running the model tools on a Slurm cluster
 
-The optional model tools (`tools/segment_sam2.py`, and later the depth comparison) run offline on a GPU cluster.
-The app, the tests and ordinary preparation do not need any of this. Every job runs inside one Apptainer image that
-holds only the environment: Python 3.12, CUDA torch, OpenCV, SAM 2 and MoGe-2. The repository checkout (code, inputs,
+The optional model tools (`tools/segment_sam2.py`, and the MoGe-2 vs Depth Pro 2 calibration comparison
+`tools/compare_depth_backends.py`) run offline on a GPU cluster. The app, the tests and ordinary preparation do not need
+any of this. Every job runs inside one Apptainer image that holds only the environment: Python 3.12, CUDA torch,
+OpenCV, SAM 2, MoGe-2 and Depth Pro 2. The repository checkout (code, inputs,
 `artifacts/`) and an assets directory are bind-mounted into the image, so a `git pull` takes effect without a
 rebuild. Nothing needs a venv on the cluster, and `tools/slurm/submit.py` runs with any `python3`.
 
@@ -10,7 +11,7 @@ rebuild. Nothing needs a venv on the cluster, and `tools/slurm/submit.py` runs w
 |---|---|
 | repo checkout (any clone) | code; bundled clips in `web/assets/`; outputs in `artifacts/cluster/` (git-ignored) |
 | `~/grounded_assets/grounded-ml.sif` | the job image (`ASSETS=` moves the directory, `SIF=` the image) |
-| `~/grounded_assets/hf/` | model weights, read offline by every job except `fetch_weights` |
+| `~/grounded_assets/hf/` | model weights, read offline by every job except `fetch_weights`; Depth Pro 2 in `hf/depthpro2/` |
 | `/dev/shm/grounded-$USER-<job id>/` | per-job temp space in the compute node's RAM: SAM 2 frames, `TMPDIR` |
 | `/disk/scratch/$USER/grounded-hf/` | node-local copy of the weights, refreshed by each model job |
 
@@ -36,9 +37,10 @@ both override the header. `submit.py` prints the partition and reads its time li
 |---|---|
 | `build_image_local.sh` | builds `grounded-ml.sif` from `grounded-ml.def` on a workstation (the cluster's scratch is full) |
 | `build_image.sbatch` | the same build on a compute node, when `/disk/scratch` has ~30 GB free |
-| `fetch_weights.sbatch` | downloads SAM 2.1 large + small and MoGe-2 into `hf/` (the only online job) |
+| `fetch_weights.sbatch` | downloads SAM 2.1 large + small, MoGe-2 and Depth Pro 2 L into `hf/` (the only online job) |
 | `segment.sbatch` | `segment_sam2.py` on one clip → `artifacts/cluster/segment/<name>/mask.webm` + `mask.json` |
 | `validate.sbatch` | `validate_sam2.py`: SAM 2 vs DAVIS manual masks, overlays, prepare runs → `artifacts/cluster/validate/` |
+| `depth.sbatch` | `compare_depth_backends.py` on one background: MoGe-2 vs Depth Pro 2 calibration → `artifacts/cluster/depth/<name>/` |
 
 ## 1. Code and inputs
 
@@ -49,6 +51,17 @@ git clone -b <branch> <repo-url> grounded && cd grounded
 The validation clips (dog, camel, breakdance-flare, with their DAVIS manual masks) are bundled in
 `web/assets/examples/media/`, so validation needs no download. Your own clips are not in git: `rsync` them into a
 git-ignored folder of the checkout such as `scenes/inputs/`, and pass paths relative to the repo root.
+
+The depth comparison backgrounds (`BACKGROUNDS` in `tools/slurm/clips.py`) are not in git either. From the workstation,
+with the source videos in `../Tencent_Project/videos/`:
+
+```sh
+V=../Tencent_Project/videos
+ssh <cluster> 'mkdir -p grounded/scenes/inputs/homographies'
+rsync -av --progress $V/bg/bg-autumn-park-table.mp4 $V/virat/VIRAT_S_000002.mp4 \
+    $V/virat/VIRAT_S_040002_03_001525_001569.mp4 $V/virat/VIRAT_S_050201_05_000890_000944.mp4 <cluster>:grounded/scenes/inputs/
+rsync -av $V/virat/homographies/*.txt <cluster>:grounded/scenes/inputs/homographies/
+```
 
 ## 2. Build the image (once, and after any `requirements*.txt` change)
 
@@ -79,9 +92,15 @@ sbatch tools/slurm/fetch_weights.sbatch
 cat grounded-weights-<jobid>.out        # ends with "all weights cached in ..."
 ```
 
-About 2.4 GB: SAM 2.1 large (~0.9 GB) and small (~0.18 GB), plus MoGe-2 ViT-L (~1.3 GB). `SAM2_SIZES="tiny"` and `MOGE=0` adjust
-the set. A rerun fetches only what is missing. After the download it resolves every file again with
+About 3.8 GB: SAM 2.1 large (~0.9 GB) and small (~0.18 GB), MoGe-2 ViT-L (~1.3 GB), and Depth Pro 2 L (1.3 GB) with its
+FOV estimator (94 MB). `SAM2_SIZES="tiny"`, `MOGE=0` and `DEPTHPRO2_SIZES="l h"` (H+ is 3.5 GB; `""` skips Depth Pro 2)
+adjust the set. A rerun fetches only what is missing. After the download it resolves every file again with
 `local_files_only=True`, so a missing weight fails here and not in a GPU job.
+
+Depth Pro 2 weights are plain HTTPS downloads from Apple's CDN, not the Hugging Face Hub. They land in
+`hf/depthpro2/`, so the jobs stage them with the other weights. Each file is checked against the server's
+`Content-Length`, and its SHA-256 goes into `hf/depthpro2/SHA256SUMS`; a rerun re-verifies them. Their licence (Apple
+Machine Learning Research Model License) allows research, non-commercial use only. See `THIRD_PARTY.md`.
 
 ## 4. Submit
 
@@ -110,6 +129,22 @@ Find prompt coordinates (source pixels) by opening a frame in any image viewer. 
 frame. SAM 2 then tracks forward from it and back to frame 0. `--offload` keeps frames and tracking state in host
 RAM for long clips (submit.py warns when the frames alone would exceed ~8 GB of GPU memory).
 
+### Depth backends (MoGe-2 vs Depth Pro 2)
+
+```sh
+python3 tools/slurm/submit.py depth --dry-run        # one GPU job per background in clips.py BACKGROUNDS
+python3 tools/slurm/submit.py depth --bg autumn-park # start with one
+python3 tools/slurm/submit.py depth                  # autumn park + three VIRAT clips, in parallel
+python3 tools/slurm/submit.py depth --background scenes/inputs/own.mp4 [--homography H.txt]
+cat grounded-depth-<jobid>.out
+```
+
+Each job runs both backends on the temporal-median frame, on `--frames` (10) single frames spread through the clip,
+and, for Depth Pro 2, `infer_video` over `--video-frames` (32) consecutive frames with `--video-window` (16). Every
+result goes through the same ground-plane fit as `calibrate_background.py`. `--depthpro2-size h` uses H+ (fetch it
+first) and `--backends depthpro2` skips MoGe-2. If `infer_video` runs out of GPU memory, the single-frame results are
+kept and the summary says so; rerun with `--video-window 8`.
+
 ## Results
 
 - `artifacts/cluster/segment/<name>/mask.webm`: grayscale VP8 mask matching the object's size, fps and frame count,
@@ -121,6 +156,13 @@ RAM for long clips (submit.py warns when the frames alone would exceed ~8 GB of 
   mask is green, SAM 2 magenta, and tinted pixels are disagreement. Look at the feet: the contact anchor comes from
   the bottom strip of the mask.
 
+- `artifacts/cluster/depth/<name>/summary.md` and `report.json`: per backend, focal length, fov, camera height,
+  pitch, roll, ground inliers and median ground error for the median frame, and mean ± std over the single frames and
+  the video window (std is the stability measure for a static camera); seconds per frame and peak GPU memory. With a
+  VIRAT homography, a similarity fit of the calibrated ground to the homography's ground gives a scale (1 = the same
+  metres) and a relative residual. `median.jpg`, `<backend>-depth.jpg` and `<backend>-ground.jpg` (inliers in green)
+  are for inspection.
+
 Copy results back with `rsync -a cluster:grounded/artifacts/cluster/ artifacts/cluster/`. Evidence worth keeping
 goes into `docs/validation/` deliberately, not automatically.
 
@@ -128,11 +170,22 @@ goes into `docs/validation/` deliberately, not automatically.
 
 `submit.py` sets `--time` to `SETUP_S + MARGIN × frames × rate`, with a `MIN_TIME_S` floor, clamped to the
 partition limit. It sets `--mem` from the frame count, because SAM 2 holds every frame as a 1024² float tensor. The
-rates in `RATES` are marked *assumed* until measured. After the first runs, replace them with the measured times
+rates in `RATES` (and `DEPTH_RATES` for the depth job) are marked *assumed* until measured. After the first runs, replace them with the measured times
 (`elapsedSeconds` in `mask.json` ÷ frames). Every job is safe to resubmit: `segment` runs with `--resume` and skips
 a clip whose mask already matches its inputs and settings, and `validate` regenerates its outputs.
 
 ## Running locally instead
+
+Depth comparison, on CPU (MoGe-2 ~20 s and Depth Pro 2 S ~10 s per 1080p frame on a desktop CPU; L and H are slower):
+
+```sh
+python -m pip install -r requirements-calibration.txt -r requirements-depthpro2.txt --extra-index-url https://download.pytorch.org/whl/cpu
+python tools/slurm/precache_weights.py --sam2 --depthpro2 s     # research-only weights, into $HF_HOME/depthpro2
+python tools/compare_depth_backends.py scenes/inputs/bg-autumn-park-table.mp4 --id autumn-park \
+    --depthpro2-size s --frames 3 --video-frames 0 --device cpu
+```
+
+SAM 2:
 
 ```sh
 python -m pip install setuptools wheel torch==2.15.0 torchvision==0.29.2 --extra-index-url https://download.pytorch.org/whl/cpu

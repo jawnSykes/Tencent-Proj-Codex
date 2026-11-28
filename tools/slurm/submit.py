@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Submit the SAM 2 cluster jobs with --time and --mem estimated from the clips. Run it from the repo root on the head
+"""Submit the SAM 2 and depth-backend cluster jobs with --time and --mem estimated from the clips. Run it from the repo root on the head
 node with any Python 3 (stdlib only; clips are probed with OpenCV if it is importable, else inside the job image):
 
     python3 tools/slurm/submit.py all                      # segment the bundled clips in parallel -> validate
     python3 tools/slurm/submit.py segment --clip dog       # one bundled clip (prompted from its manual mask)
     python3 tools/slurm/submit.py segment --object clips/me.webm --box 410 120 260 520 [--point X Y ...]
     python3 tools/slurm/submit.py validate                 # score existing masks against the manual masks
+    python3 tools/slurm/submit.py depth                    # MoGe-2 vs Depth Pro 2 on every background in clips.py
+    python3 tools/slurm/submit.py depth --bg autumn-park   # one of them; --background FILE [--homography H] for others
     ... --size small --dry-run                             # SAM 2.1 small; print estimates + sbatch lines only
     ... -- --partition=gpu --qos=short                     # anything after -- goes to sbatch untouched
 
 Estimate = SETUP_S + MARGIN x per-frame work, with a MIN_TIME_S floor, clamped to the partition's limit (sinfo).
 RATES and MEM below say which numbers were measured and which are assumed. Replace the assumed ones after the
-first runs (each segment job prints its elapsed time in grounded-segment-JOB_ID.out and mask.json)."""
+first runs (each segment job prints its elapsed time in grounded-segment-JOB_ID.out and mask.json; each depth job
+prints per-frame seconds in summary.md and report.json)."""
 from __future__ import annotations
 
 import argparse
@@ -25,7 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from clips import SEGMENT_DIR, VALIDATION  # noqa: E402  (stdlib only)
+from clips import BACKGROUNDS, DEPTH_DIR, SEGMENT_DIR, VALIDATION  # noqa: E402  (stdlib only)
 
 ASSETS = Path(os.environ.get("ASSETS", "~/grounded_assets")).expanduser()
 SIF = Path(os.environ.get("SIF", ASSETS / "grounded-ml.sif"))
@@ -47,6 +50,19 @@ RATES = {
     "io_per_frame": .02,          # assumed: decode + JPEG write + mask encode at REF_PX
     "validate_per_frame": .15,    # assumed: compare_masks + two prepare.py runs per frame
 }
+# Depth backends: seconds per inference at DEPTH_REF_PX (1920x1080), scaled by pixel count. One MoGe-2 + one Depth Pro 2
+# inference per single frame (median + --frames), and one Depth Pro 2 per --video-frames frame.
+DEPTH_REF_PX = 1920 * 1080
+DEPTH_RATES = {
+    # assumed (no cluster run yet)
+    "gpu": {"moge": 1.5, "s": .5, "b": .8, "l": 1.5, "h": 4.0},
+    # measured on a desktop CPU at 1920x1080: MoGe-2 ViT-L 19-24 s; Depth Pro 2 S 9.6 s (random weights, same compute).
+    # b, l, h assumed.
+    "cpu": {"moge": 24.0, "s": 10.0, "b": 25.0, "l": 60.0, "h": 150.0},
+    "fit_per_result": 3.0,   # assumed: ground-plane RANSAC + error sampling per result (CPU)
+}
+DEPTH_MEM = {"base_gb": 8, "per_video_frame_gb": .08}   # assumed: model, a few 1080p point maps; video predictions kept
+
 # segment: measured 2.4 GB peak RSS for 60 frames of 960x720 on CPU (SAM 2.1 small), i.e. ~1.6 GB + the per-frame
 # terms; base rounded up for the large checkpoint and the CUDA context. validate: assumed.
 MEM = {"segment_base_gb": 3, "validate_gb": 3}
@@ -191,10 +207,55 @@ def submit_validate(a, after=()):
                   after=after, notes=[f"clips {' '.join(a.clips)}: {frames} frames; masks from {SEGMENT_DIR}/<clip>/"])
 
 
+def depth_estimate(info, size, device, frames, video_frames, backends):
+    """(work seconds, host RAM GB) for one depth job."""
+    rates = DEPTH_RATES["cpu" if device == "cpu" else "gpu"]
+    scale = info["width"] * info["height"] / DEPTH_REF_PX
+    per_single = (rates["moge"] if "moge" in backends else 0) + (rates[size] if "depthpro2" in backends else 0)
+    video = video_frames if "depthpro2" in backends else 0
+    results = (1 + frames) * len(backends) + video
+    work = scale * ((1 + frames) * per_single + video * rates[size]) + results * DEPTH_RATES["fit_per_result"]
+    return work, DEPTH_MEM["base_gb"] + video * DEPTH_MEM["per_video_frame_gb"] * scale
+
+
+def depth_targets(a):
+    """[(name, video, homography or None)] for this depth submission."""
+    if a.background:
+        return [(a.name or Path(a.background).stem, a.background, a.homography)]
+    return [(name, BACKGROUNDS[name]["video"], BACKGROUNDS[name]["homography"]) for name in a.bg or list(BACKGROUNDS)]
+
+
+def depth_env(a, name, video, homography):
+    env = {"BACKGROUND": video, "NAME": name, "BACKENDS": " ".join(a.backends), "DEPTHPRO2_SIZE": a.depthpro2_size,
+           "FRAMES": str(a.frames), "VIDEO_FRAMES": str(a.video_frames), "VIDEO_WINDOW": str(a.video_window),
+           "DEVICE": a.device}
+    if homography:
+        env["HOMOGRAPHY"] = homography
+    return env
+
+
+def require_input(path):
+    if not (ROOT / path).is_file():
+        sys.exit(f"cannot find {path} (inputs outside web/assets are not in git; see docs/CLUSTER.md, step 1)")
+
+
+def submit_depth(a, name, video, homography):
+    if homography:
+        require_input(homography)
+    info = clip_info(video)
+    work, mem = depth_estimate(info, a.depthpro2_size, a.device, a.frames, a.video_frames, a.backends)
+    notes = [f"{video}: {info['frames']} frames @ {info['fps']:.2f} fps, {info['width']}x{info['height']}",
+             f"backends {' '.join(a.backends)} (Depth Pro 2 {a.depthpro2_size}); median + {a.frames} frames"
+             + (f" + {a.video_frames}-frame video" if "depthpro2" in a.backends and a.video_frames else "")
+             + f" -> {DEPTH_DIR}/{name}/"]
+    return submit(a, "depth.sbatch", f"depth {name}", depth_env(a, name, video, homography), work, mem,
+                  gpu=a.device != "cpu", notes=notes)
+
+
 def parse(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog="options after -- go to sbatch, e.g. -- --partition=NAME")
-    ap.add_argument("job", choices=["segment", "validate", "all"])
+    ap.add_argument("job", choices=["segment", "validate", "all", "depth"])
     ap.add_argument("--clip", action="append", choices=list(VALIDATION), help="bundled validation clip (repeatable)")
     ap.add_argument("--object", help="your own object video, relative to the repo root")
     ap.add_argument("--name", help="output folder name for --object (default: its file stem)")
@@ -206,6 +267,15 @@ def parse(argv):
     ap.add_argument("--device", default="cuda", choices=["cuda", "cpu"])
     ap.add_argument("--offload", action="store_true", help="keep frames and state in host RAM")
     ap.add_argument("--feather", type=float, default=1.0)
+    depth = ap.add_argument_group("depth (MoGe-2 vs Depth Pro 2 calibration)")
+    depth.add_argument("--bg", action="append", choices=list(BACKGROUNDS), help="background from clips.py (repeatable)")
+    depth.add_argument("--background", help="your own static background video, relative to the repo root")
+    depth.add_argument("--homography", help="VIRAT img2world homography for --background (optional sanity check)")
+    depth.add_argument("--backends", nargs="+", choices=["moge", "depthpro2"], default=["moge", "depthpro2"])
+    depth.add_argument("--depthpro2-size", default="l", choices=["s", "b", "l", "h"])
+    depth.add_argument("--frames", type=int, default=10, help="individual frames per backend (stability)")
+    depth.add_argument("--video-frames", type=int, default=32, help="frames for Depth Pro 2 infer_video (0 skips)")
+    depth.add_argument("--video-window", type=int, default=16)
     ap.add_argument("--dry-run", action="store_true")
     cut = argv.index("--") if "--" in argv else len(argv)
     a = ap.parse_args(argv[:cut])
@@ -214,6 +284,12 @@ def parse(argv):
         ap.error("use --clip or --object, not both")
     if a.object and a.job != "segment":
         ap.error("--object works with 'segment' only (validation needs a manual reference mask)")
+    if (a.bg or a.background or a.homography) and a.job != "depth":
+        ap.error("--bg / --background / --homography work with 'depth' only")
+    if a.bg and a.background:
+        ap.error("use --bg or --background, not both")
+    if a.homography and not a.background:
+        ap.error("--homography goes with --background (clips.py BACKGROUNDS carry their own)")
     if a.object and not (a.box or a.point):
         ap.error("--object needs a prompt: --box and/or --point")
     a.clips = a.clip or list(VALIDATION)
@@ -223,7 +299,10 @@ def parse(argv):
 def main(argv=None):
     a = parse(sys.argv[1:] if argv is None else argv)
     os.chdir(ROOT)
-    if a.job == "validate":
+    if a.job == "depth":
+        for name, video, homography in depth_targets(a):
+            submit_depth(a, name, video, homography)
+    elif a.job == "validate":
         submit_validate(a)
     elif a.job == "segment" and a.object:
         submit_segment(a)

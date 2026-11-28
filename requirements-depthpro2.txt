@@ -1,0 +1,12 @@
+# Optional: Depth Pro 2 as a second calibration backend (tools/calibrate_background.py --depth-backend depthpro2,
+# tools/compare_depth_backends.py). Not needed for the app, tests or ordinary media preparation. Python 3.12.
+# Code: Apple's permissive licence. Weights: Apple Machine Learning Research Model License, research and non-commercial
+# use only; they are never bundled (THIRD_PARTY.md). They download from Apple's CDN, not the Hugging Face Hub:
+#   HF_HOME=<weights dir> python tools/slurm/precache_weights.py --depthpro2 l
+# For a CPU-only torch wheel on Linux, add: --extra-index-url https://download.pytorch.org/whl/cpu
+-r requirements-media.txt
+torch==2.15.0
+torchvision==0.29.2
+timm==1.0.31
+# No tags upstream; pinned to the commit checked on 2026-11-28 (pyproject: Python >= 3.11, torch >= 2.7, timm 1.0.x).
+depth_pro_2 @ git+https://github.com/apple-aiml-research/ml-depth-pro-2.git@aa389cbb0b74341664ed663a0966c859905cd6c0

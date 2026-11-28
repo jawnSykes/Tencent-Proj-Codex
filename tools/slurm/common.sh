@@ -51,6 +51,9 @@ if [[ "$OFFLINE" == 1 && "${NEED_WEIGHTS:-1}" == 1 ]]; then
     fi
 fi
 
+# Depth Pro 2 checkpoints (plain files from Apple's CDN) live inside HF_HOME, so they are staged with the rest.
+export DEPTHPRO2_DIR="$HF_HOME/depthpro2"
+
 echo "image $SIF | weights $HF_HOME ($(du -sh "$HF_HOME" 2>/dev/null | cut -f1)) | offline $OFFLINE"
 nvidia-smi -L 2>/dev/null || echo "no NVIDIA GPU visible"
 run python -c "import torch; print('torch', torch.__version__, '| cuda', torch.cuda.is_available())"

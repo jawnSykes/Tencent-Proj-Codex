@@ -9,7 +9,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "slurm"))
 import submit  # noqa: E402
-from clips import VALIDATION  # noqa: E402
+from clips import BACKGROUNDS, VALIDATION  # noqa: E402
 
 INFO = {"frames": 60, "fps": 24.0, "width": 960, "height": 720}
 
@@ -80,6 +80,44 @@ class HelperTests(unittest.TestCase):
         for script in (ROOT / "tools" / "slurm").glob("*.sbatch"):
             self.assertIn(f"#SBATCH --partition={submit.PARTITION}\n", script.read_text(), script.name)
 
+    def test_depth_estimate_scales_with_frames_size_and_backends(self):
+        hd = {"frames": 900, "fps": 30.0, "width": 1920, "height": 1080}
+        both, mem = submit.depth_estimate(hd, "l", "cuda", 10, 32, ["moge", "depthpro2"])
+        rates = submit.DEPTH_RATES["gpu"]
+        fits = (11 * 2 + 32) * submit.DEPTH_RATES["fit_per_result"]
+        self.assertAlmostEqual(both, 11 * (rates["moge"] + rates["l"]) + 32 * rates["l"] + fits)
+        self.assertGreater(submit.depth_estimate(hd, "h", "cuda", 10, 32, ["moge", "depthpro2"])[0], both)
+        self.assertGreater(submit.depth_estimate(hd, "l", "cpu", 10, 32, ["moge", "depthpro2"])[0], both)
+        moge_only, moge_mem = submit.depth_estimate(hd, "l", "cuda", 10, 32, ["moge"])
+        self.assertAlmostEqual(moge_only, 11 * rates["moge"] + 11 * submit.DEPTH_RATES["fit_per_result"])
+        self.assertLess(moge_mem, mem, "no video predictions without Depth Pro 2")
+        half = dict(hd, width=960, height=540)
+        self.assertLess(submit.depth_estimate(half, "l", "cuda", 10, 32, ["moge", "depthpro2"])[0], both)
+
+    def test_depth_targets_and_env(self):
+        a = submit.parse(["depth"])
+        self.assertEqual([t[0] for t in submit.depth_targets(a)], list(BACKGROUNDS))
+        a = submit.parse(["depth", "--bg", "virat-040002", "--depthpro2-size", "h", "--frames", "4"])
+        (name, video, homography), = submit.depth_targets(a)
+        env = submit.depth_env(a, name, video, homography)
+        self.assertEqual(env["BACKGROUND"], BACKGROUNDS["virat-040002"]["video"])
+        self.assertEqual(env["HOMOGRAPHY"], BACKGROUNDS["virat-040002"]["homography"])
+        self.assertEqual((env["DEPTHPRO2_SIZE"], env["FRAMES"], env["BACKENDS"]), ("h", "4", "moge depthpro2"))
+        a = submit.parse(["depth", "--background", "scenes/inputs/own.mp4", "--backends", "depthpro2"])
+        (name, video, homography), = submit.depth_targets(a)
+        env = submit.depth_env(a, name, video, homography)
+        self.assertEqual((name, env["BACKENDS"]), ("own", "depthpro2"))
+        self.assertNotIn("HOMOGRAPHY", env)
+        a = submit.parse(["depth", "--bg", "autumn-park"])
+        self.assertNotIn("HOMOGRAPHY", submit.depth_env(a, *submit.depth_targets(a)[0]))
+
+    def test_depth_argument_errors(self):
+        for argv in (["segment", "--clip", "dog", "--bg", "autumn-park"],
+                     ["depth", "--bg", "autumn-park", "--background", "x.mp4"],
+                     ["depth", "--homography", "h.txt"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                submit.parse(argv)
+
     def test_sbatch_args_after_double_dash(self):
         a = submit.parse(["validate", "--", "--partition=gpu", "--qos=short"])
         self.assertEqual(a.sbatch_args, ["--partition=gpu", "--qos=short"])
@@ -105,6 +143,19 @@ class DryRunTests(unittest.TestCase):
         deps = ":".join(f"<segment {name} (large)>" for name in VALIDATION)
         self.assertIn(f"--dependency=afterok:{deps}", lines[-1].replace("'", ""))
         self.assertIn("nothing submitted", text)
+
+    def test_depth_submits_one_gpu_job_per_background(self):
+        with mock.patch.object(submit, "require_input"):
+            text = self.run_dry(["depth", "--dry-run"])
+        lines = [ln for ln in text.splitlines() if "sbatch --parsable" in ln]
+        self.assertEqual(len(lines), len(BACKGROUNDS))
+        self.assertTrue(all("--gres=gpu:1" in ln and "depth.sbatch" in ln for ln in lines))
+        self.assertEqual(sum("HOMOGRAPHY=" in ln for ln in lines),
+                         sum(1 for b in BACKGROUNDS.values() if b["homography"]))
+        with mock.patch.object(submit, "require_input"):
+            text = self.run_dry(["depth", "--bg", "autumn-park", "--device", "cpu", "--dry-run"])
+        line = next(ln for ln in text.splitlines() if "sbatch --parsable" in ln)
+        self.assertNotIn("--gres", line)
 
     def test_cpu_segment_requests_no_gpu(self):
         text = self.run_dry(["segment", "--clip", "dog", "--device", "cpu", "--dry-run", "--", "--partition=p"])

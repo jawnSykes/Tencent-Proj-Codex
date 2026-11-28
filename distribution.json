@@ -5,7 +5,7 @@
     ".gitattributes", ".gitignore", "AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md",
     "HANDOFF.md", "LICENSING.md", "PROJECT_PLAN.md", "PROJECT_STATUS.md", "README.md",
     "THIRD_PARTY.md", "distribution.json", "package-lock.json", "package.json",
-    "requirements-calibration.txt", "requirements-media.txt", "requirements-segmentation.txt", "requirements.txt", "server.mjs", "spec.pdf"
+    "requirements-calibration.txt", "requirements-depthpro2.txt", "requirements-media.txt", "requirements-segmentation.txt", "requirements.txt", "server.mjs", "spec.pdf"
   ],
   "directories": [".github", "docs", "tests", "tools", "web"],
   "excludedComponents": [
@@ -13,5 +13,6 @@
     "artifacts", "scenes", "local-scenes", "dist", "releases", "__pycache__", ".pytest_cache", ".ruff_cache"
   ],
   "skipPatterns": ["*.pyc", "*.log", ".DS_Store", "Thumbs.db"],
-  "forbiddenPatterns": [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "credentials.json"]
+  "forbiddenPatterns": [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "credentials.json",
+                        "*.pt", "*.pth", "*.ckpt", "*.safetensors"]
 }

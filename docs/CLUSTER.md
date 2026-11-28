@@ -11,6 +11,16 @@ rebuild. Nothing needs a venv on the cluster, and `tools/slurm/submit.py` runs w
 | repo checkout (any clone) | code; bundled clips in `web/assets/`; outputs in `artifacts/cluster/` (git-ignored) |
 | `~/grounded_assets/grounded-ml.sif` | the job image (`ASSETS=` moves the directory, `SIF=` the image) |
 | `~/grounded_assets/hf/` | model weights, read offline by every job except `fetch_weights` |
+| `/disk/scratch/$USER/grounded/<job id>/` | per-job scratch on the compute node: the image build, temp frames, `TMPDIR` |
+
+The repo checkout and `ASSETS` must be on a filesystem that every compute node sees (the shared Lustre filesystem
+is fine: jobs read a few large files there and write small outputs). Job scratch is the opposite: it must be
+node-local disk. The image build unpacks ~20-30 GB there, and Apptainer does not support `--fakeroot` builds with
+`APPTAINER_TMPDIR` on Lustre, GPFS or NFS. That is also why the build does not run inside the repo checkout. Every
+job empties its scratch folder at start and deletes it at exit, including on `scancel` or a time limit. At start it also
+removes folders this user's earlier grounded jobs left on that node, once `squeue` confirms those jobs have ended.
+`SCRATCH_ROOT=<dir>` replaces `/disk/scratch/$USER`. A job stops at once if it cannot write there; it never falls back
+to `/tmp`.
 
 `ASSETS` must be on a filesystem that every compute node sees. It is separate from other projects' assets, so
 images and weights never collide. Weights and images are never committed or copied into `web/assets/` or the
@@ -47,8 +57,7 @@ cat grounded-build-<jobid>.out          # ends with the build date and the .sif 
 It builds with `--fakeroot`, writes to `$SIF.tmp` and replaces the image only after a successful build. The image
 installs the torch build from the `cu132` index. If `nvidia-smi` on a GPU node shows an older driver, change the
 index in `grounded-ml.def` (e.g. `cu128`) and rebuild; jobs with `DEVICE=cuda` stop early with that hint if torch
-cannot see the GPU. Build space defaults to `$TMPDIR` or `/tmp`; point `BUILD_SCRATCH` at a larger node-local disk if
-the build runs out of space. `/opt/req/pip-freeze.txt` inside the image records the exact versions.
+cannot see the GPU. The build space is the job's scratch folder (see above). `/opt/req/pip-freeze.txt` inside the image records the exact versions.
 
 ## 3. Fetch the weights (once)
 

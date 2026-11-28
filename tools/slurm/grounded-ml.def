@@ -20,6 +20,8 @@ From: ubuntu:24.04
     rm -rf /var/lib/apt/lists/*
     # Internal venv only because Ubuntu 24.04 blocks system-wide pip (PEP 668); nobody activates it.
     python3.12 -m venv /opt/venv
+    # pip unpacks several GB of wheels: keep that inside the build sandbox (job scratch), not the host's /tmp.
+    export TMPDIR=/opt/build-tmp && mkdir -p "$TMPDIR"
     /opt/venv/bin/pip install --no-cache-dir --upgrade pip setuptools wheel
     # CUDA torch first; the requirement files pin the same versions, so pip keeps this build. Pick the wheel index
     # (cu126 / cu128 / cu132 ...) that the cluster's NVIDIA driver supports (nvidia-smi on a GPU node), then rebuild.
@@ -30,6 +32,7 @@ From: ubuntu:24.04
         -r /opt/req/requirements-segmentation.txt -r /opt/req/requirements-calibration.txt
     /opt/venv/bin/pip freeze > /opt/req/pip-freeze.txt
     date -u +%Y-%m-%dT%H:%M:%SZ > /opt/req/built-at.txt
+    rm -rf /opt/build-tmp
 
 %environment
     export PATH=/opt/venv/bin:$PATH

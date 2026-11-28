@@ -38,5 +38,5 @@ echo "clip $OBJECT -> $OUT | prompt frame $PROMPT_FRAME: ${PROMPT[*]} | ${CHECKP
 
 run python tools/segment_sam2.py --object "$OBJECT" --output "$OUT/mask.webm" "${PROMPT[@]}" \
     --prompt-frame "$PROMPT_FRAME" --checkpoint "${CHECKPOINT:-facebook/sam2.1-hiera-large}" --device "$DEVICE" \
-    --feather "${FEATHER:-1.0}" --work-dir "${TMPDIR:-/tmp}" --resume "${EXTRA[@]}"
+    --feather "${FEATHER:-1.0}" --work-dir "$JOB_SCRATCH/tmp" --resume "${EXTRA[@]}"
 ls -la "$OUT"

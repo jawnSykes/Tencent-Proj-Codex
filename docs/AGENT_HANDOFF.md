@@ -25,4 +25,6 @@ Give the following brief to an agent with access to this repository. It is self-
 3. Make the smallest coherent fix, validate the underlying behavior and inspect the resulting output.
 4. Report what changed, the evidence, and material remaining limits. Separate measured results from assumptions.
 
+For the Depth Pro 2 calibration work, use the task brief in [DEPTH_PRO_2_BRIEF.md](DEPTH_PRO_2_BRIEF.md).
+
 Useful entry points: `web/app.js`, `web/renderer.js`, `web/core.js`, `web/media.js`, `tools/prepare.py`, and `tests/`.

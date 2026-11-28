@@ -53,7 +53,7 @@ Current implementation: **25 November 2026**. Start the bundled app with `npm st
 1. Obtain representative course inputs, the target GPU, minimum FPS, preprocessing rules and comparison baseline. These are acceptance dependencies, not implemented features.
 2. Profile the complete interactive path on real hardware; address measured upload/decode/render bottlenecks while retaining 720p and detail.
 3. Improve contact/geometry and camera handling using actual failing footage. Add a held-out visual regression when replacing scenes or changing masks/depth.
-4. Run the SAM 2 validation on a GPU (`python3 tools/slurm/submit.py all`, [CLUSTER.md](docs/CLUSTER.md)). Replace the assumed rates in `submit.py` with measured ones, and use the IoU and contact-anchor drift against the DAVIS manual masks to decide whether SAM 2 masks are good enough for user clips. Do not claim the GrabCut path handles everything.
+4. SAM 2 masks are validated on the cluster ([VALIDATION.md](docs/VALIDATION.md)): IoU 0.95–0.96 against the DAVIS manual masks, and the user preferred the SAM 2 scenes. Next is Depth Pro 2 as an alternative calibration backend to MoGe-2, then occluder depth for background actors. Start from the [Depth Pro 2 brief](docs/DEPTH_PRO_2_BRIEF.md). Do not claim the GrabCut path handles everything.
 5. Pursue RGB-derived geometry/relighting and harder tiers after the required task passes.
 
 See [architecture](docs/ARCHITECTURE.md), [detailed usage](docs/USAGE.md), [validation](docs/VALIDATION.md), and the [agent starter brief](docs/AGENT_HANDOFF.md). The original [spec.pdf](spec.pdf) and archived notes in `docs/history/` supply background; `HANDOFF.md` and current code describe the shipped state.

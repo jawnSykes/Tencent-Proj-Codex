@@ -1,0 +1,174 @@
+{
+  "date": "2026-11-28",
+  "where": "Slurm partition ICF-Research, one GPU per clip, grounded-ml.sif (torch 2.15.0 cu132)",
+  "visualReview": "Worst-frame overlays inspected; the user compared scene-sam2 with scene-manual in the app and judged SAM 2 better",
+  "clips": [
+    {
+      "clip": "dog",
+      "frames": 60,
+      "model": "facebook/sam2.1-hiera-large",
+      "prompt": {
+        "frame": 0,
+        "box": [
+          66.0,
+          234.0,
+          605.0,
+          674.0
+        ],
+        "points": [],
+        "negativePoints": []
+      },
+      "device": "cuda",
+      "segmentSeconds": 52.528,
+      "iou": {
+        "mean": 0.9596,
+        "median": 0.9613,
+        "min": 0.9373,
+        "max": 0.9715,
+        "p90": 0.9684
+      },
+      "anchorDriftPx": {
+        "mean": 2.6565,
+        "median": 2.0,
+        "min": 0.13,
+        "max": 19.93,
+        "p90": 4.12
+      },
+      "anchorDyPx": {
+        "mean": 0.1,
+        "median": 1.0,
+        "min": -6.0,
+        "max": 3.0,
+        "p90": 2.0
+      },
+      "candidateEmptyFrames": [],
+      "reviewFrames": {
+        "emptyFrames": [],
+        "areaJumpFrames": [],
+        "areaJumpThreshold": 0.35
+      },
+      "preparedAnchorTrackDifference": {
+        "maxPx": 8.93,
+        "meanPx": 1.51
+      },
+      "preparedReferenceHeight": {
+        "sam2": 0.679861,
+        "manual": 0.677778
+      },
+      "report": "artifacts/cluster/validate/dog/report.json"
+    },
+    {
+      "clip": "camel",
+      "frames": 90,
+      "model": "facebook/sam2.1-hiera-large",
+      "prompt": {
+        "frame": 0,
+        "box": [
+          323.0,
+          116.0,
+          960.0,
+          674.0
+        ],
+        "points": [],
+        "negativePoints": []
+      },
+      "device": "cuda",
+      "segmentSeconds": 41.436,
+      "iou": {
+        "mean": 0.9578,
+        "median": 0.9579,
+        "min": 0.9485,
+        "max": 0.9686,
+        "p90": 0.9645
+      },
+      "anchorDriftPx": {
+        "mean": 3.6963,
+        "median": 2.15,
+        "min": 0.08,
+        "max": 14.9,
+        "p90": 9.811
+      },
+      "anchorDyPx": {
+        "mean": 1.1667,
+        "median": 1.0,
+        "min": 0.0,
+        "max": 3.0,
+        "p90": 2.0
+      },
+      "candidateEmptyFrames": [],
+      "reviewFrames": {
+        "emptyFrames": [],
+        "areaJumpFrames": [],
+        "areaJumpThreshold": 0.35
+      },
+      "preparedAnchorTrackDifference": {
+        "maxPx": 13.29,
+        "meanPx": 3.4
+      },
+      "preparedReferenceHeight": {
+        "sam2": 0.766667,
+        "manual": 0.763889
+      },
+      "report": "artifacts/cluster/validate/camel/report.json"
+    },
+    {
+      "clip": "breakdance-flare",
+      "frames": 71,
+      "model": "facebook/sam2.1-hiera-large",
+      "prompt": {
+        "frame": 0,
+        "box": [
+          32.0,
+          77.0,
+          579.0,
+          674.0
+        ],
+        "points": [],
+        "negativePoints": []
+      },
+      "device": "cuda",
+      "segmentSeconds": 40.884,
+      "iou": {
+        "mean": 0.9481,
+        "median": 0.9491,
+        "min": 0.9332,
+        "max": 0.9581,
+        "p90": 0.953
+      },
+      "anchorDriftPx": {
+        "mean": 4.0679,
+        "median": 2.18,
+        "min": 0.11,
+        "max": 40.7,
+        "p90": 8.11
+      },
+      "anchorDyPx": {
+        "mean": -0.1831,
+        "median": 0.0,
+        "min": -5.0,
+        "max": 6.0,
+        "p90": 2.0
+      },
+      "candidateEmptyFrames": [],
+      "reviewFrames": {
+        "emptyFrames": [],
+        "areaJumpFrames": [],
+        "areaJumpThreshold": 0.35
+      },
+      "preparedAnchorTrackDifference": {
+        "maxPx": 14.71,
+        "meanPx": 2.7
+      },
+      "preparedReferenceHeight": {
+        "sam2": 0.638889,
+        "manual": 0.634722
+      },
+      "report": "artifacts/cluster/validate/breakdance-flare/report.json"
+    }
+  ],
+  "failures": {},
+  "notes": [
+    "Reference = DAVIS manual masks of the bundled clips; prompts from the reference box measure tracking, not prompt choice",
+    "Anchor = prepare.py bottom-strip contact heuristic"
+  ]
+}

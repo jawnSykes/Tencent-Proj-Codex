@@ -9,6 +9,7 @@
 #SBATCH --mem=8G
 #SBATCH --time=01:00:00
 #SBATCH --output=grounded-weights-%j.out
+#SBATCH --partition=ICF-Research
 
 set -euo pipefail
 ONLINE=1 NEED_WEIGHTS=0

@@ -14,6 +14,7 @@
 #SBATCH --mem=24G
 #SBATCH --time=01:00:00
 #SBATCH --output=grounded-segment-%j.out
+#SBATCH --partition=ICF-Research
 
 set -euo pipefail
 DEVICE="${DEVICE:-cuda}"

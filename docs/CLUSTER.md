@@ -16,8 +16,9 @@ rebuild. Nothing needs a venv on the cluster, and `tools/slurm/submit.py` runs w
 images and weights never collide. Weights and images are never committed or copied into `web/assets/` or the
 handoff payload.
 
-The job headers do not name a partition. Pick one with `export SBATCH_PARTITION=<name>` before `sbatch`/`submit.py`,
-or with `submit.py ... -- --partition=<name>`. `submit.py` reads that partition's time limit from `sinfo`.
+Every job header requests the `ICF-Research` partition (`PARTITION` in `submit.py` must match). To use another
+one, `export SBATCH_PARTITION=<name>` before `sbatch`/`submit.py`, or pass `submit.py ... -- --partition=<name>`;
+both override the header. `submit.py` prints the partition and reads its time limit from `sinfo`.
 
 | Job (`tools/slurm/`) | Does |
 |---|---|
@@ -65,7 +66,7 @@ the set. A rerun fetches only what is missing. After the download it resolves ev
 From the repo root on the head node:
 
 ```sh
-python3 tools/slurm/submit.py all --dry-run   # estimates and the exact sbatch lines
+python3 tools/slurm/submit.py all --dry-run   # partition, estimates and the exact sbatch lines
 python3 tools/slurm/submit.py all             # segment dog / camel / breakdance-flare in parallel -> validate
 squeue -u "$USER"
 cat grounded-segment-<jobid>.out grounded-validate-<jobid>.out

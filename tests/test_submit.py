@@ -66,6 +66,20 @@ class HelperTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     submit.parse(argv)
 
+    def test_partition_precedence(self):
+        with mock.patch.dict(submit.os.environ, {}, clear=True):
+            self.assertEqual(submit.target_partition([]), "ICF-Research")
+            self.assertEqual(submit.target_partition(["--partition=a"]), "a")
+            self.assertEqual(submit.target_partition(["-p", "b"]), "b")
+            self.assertEqual(submit.target_partition(["-pc"]), "c")
+        with mock.patch.dict(submit.os.environ, {"SBATCH_PARTITION": "env"}):
+            self.assertEqual(submit.target_partition([]), "env")
+            self.assertEqual(submit.target_partition(["--partition", "cli"]), "cli")
+
+    def test_every_job_header_names_the_default_partition(self):
+        for script in (ROOT / "tools" / "slurm").glob("*.sbatch"):
+            self.assertIn(f"#SBATCH --partition={submit.PARTITION}\n", script.read_text(), script.name)
+
     def test_sbatch_args_after_double_dash(self):
         a = submit.parse(["validate", "--", "--partition=gpu", "--qos=short"])
         self.assertEqual(a.sbatch_args, ["--partition=gpu", "--qos=short"])

@@ -29,6 +29,7 @@ from clips import SEGMENT_DIR, VALIDATION  # noqa: E402  (stdlib only)
 
 ASSETS = Path(os.environ.get("ASSETS", "~/grounded_assets")).expanduser()
 SIF = Path(os.environ.get("SIF", ASSETS / "grounded-ml.sif"))
+PARTITION = "ICF-Research"   # the #SBATCH --partition default in every job header; -- --partition= or $SBATCH_PARTITION overrides
 CHECKPOINTS = {size: f"facebook/sam2.1-hiera-{size}" for size in ("tiny", "small", "base-plus", "large")}
 MARGIN = 2.0              # x the estimated work and memory: slower GPUs, shared nodes, network filesystems
 SETUP_S = 10 * 60         # image start, torch import, checkpoint load (~0.9 GB for large), JPEG frame extraction
@@ -86,11 +87,21 @@ def hms(seconds):
     return f"{s // 3600:02d}:{s % 3600 // 60:02d}:00"
 
 
+def target_partition(sbatch_args):
+    """Partition the job goes to, with sbatch's precedence: command line, then $SBATCH_PARTITION, then the header."""
+    for i, x in enumerate(sbatch_args):
+        if x.startswith("--partition="):
+            return x.split("=", 1)[1]
+        if x in ("-p", "--partition") and i + 1 < len(sbatch_args):
+            return sbatch_args[i + 1]
+        if x.startswith("-p") and len(x) > 2:
+            return x[2:]
+    return os.environ.get("SBATCH_PARTITION") or PARTITION
+
+
 def partition_limit_s(sbatch_args):
-    """Time limit of the partition the job will go to (--partition=, else $SBATCH_PARTITION), via sinfo."""
-    part = next((x.split("=", 1)[1] for x in sbatch_args if x.startswith("--partition=")), None)
-    part = part or os.environ.get("SBATCH_PARTITION")
-    cmd = ["sinfo", "-h", "-o", "%l"] + (["-p", part] if part else [])
+    """Time limit of the partition the job will go to (see target_partition), via sinfo."""
+    cmd = ["sinfo", "-h", "-o", "%l", "-p", target_partition(sbatch_args)]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout.split()
     except (OSError, subprocess.TimeoutExpired):
@@ -136,7 +147,7 @@ def submit(a, script, label, env, work_s, mem_gb, gpu, after=(), notes=()):
     """Print the estimate and the sbatch line; submit unless --dry-run (then the returned id is a placeholder)."""
     limit = partition_limit_s(a.sbatch_args)
     time_s, mem, clamped = resources(work_s, mem_gb, limit)
-    print(f"\n{label}:")
+    print(f"\n{label}: partition {target_partition(a.sbatch_args)} (limit {hms(limit) if limit else 'unknown'})")
     for note in notes:
         print(f"  {note}")
     print(f"  estimate: {work_s / 60:.1f} min work x {MARGIN:g} + {SETUP_S // 60} min setup (at least {MIN_TIME_S // 60} min) "

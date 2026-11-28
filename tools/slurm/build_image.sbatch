@@ -4,11 +4,12 @@
 #     sbatch tools/slurm/build_image.sbatch
 #     cat grounded-build-JOB_ID.out
 # Env: ASSETS (~/grounded_assets) SIF ($ASSETS/grounded-ml.sif) BUILD_SCRATCH (build space; default $TMPDIR or /tmp,
-#      point it at node-local disk if those are small). Partition: export SBATCH_PARTITION=<name> before sbatch.
+#      point it at node-local disk if those are small). Partition: ICF-Research (header); SBATCH_PARTITION or -p overrides.
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=03:00:00
 #SBATCH --output=grounded-build-%j.out
+#SBATCH --partition=ICF-Research
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}"

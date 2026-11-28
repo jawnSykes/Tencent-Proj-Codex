@@ -9,6 +9,7 @@
 #SBATCH --mem=8G
 #SBATCH --time=00:30:00
 #SBATCH --output=grounded-validate-%j.out
+#SBATCH --partition=ICF-Research
 
 set -euo pipefail
 NEED_WEIGHTS=0

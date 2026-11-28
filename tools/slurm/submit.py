@@ -39,7 +39,9 @@ FRAME_BYTES = 1024 * 1024 * 3 * 4   # SAM 2 keeps every frame as a float32 1024x
 
 # Seconds per frame. SAM 2 resizes every frame to 1024 px, so model time does not depend on the source size.
 RATES = {
-    "gpu": {"large": .15, "base-plus": .1, "small": .07, "tiny": .06},   # assumed: no cluster timing yet
+    # large: measured on ICF-Research, 41-53 s per whole run (model load, frames, tracking, mask encode) for 60-90
+    # frames of 960x720, i.e. at most 0.9 s/frame; mostly fixed cost, so long clips land well under this. Others assumed.
+    "gpu": {"large": .9, "base-plus": .7, "small": .5, "tiny": .45},
     # small: measured, 280 s for 60 frames of 960x720 (incl. model load) on a desktop CPU; the others are assumed
     "cpu": {"large": 12.0, "base-plus": 7.0, "small": 4.7, "tiny": 4.0},
     "io_per_frame": .02,          # assumed: decode + JPEG write + mask encode at REF_PX

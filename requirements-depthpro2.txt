@@ -1,4 +1,4 @@
-# Optional: Depth Pro 2 as a second calibration backend (tools/calibrate_background.py --depth-backend depthpro2,
+# Optional: Depth Pro 2, the default calibration backend (tools/calibrate_background.py,
 # tools/compare_depth_backends.py). Not needed for the app, tests or ordinary media preparation. Python 3.12.
 # Code: Apple's permissive licence. Weights: Apple Machine Learning Research Model License, research and non-commercial
 # use only; they are never bundled (THIRD_PARTY.md). They download from Apple's CDN, not the Hugging Face Hub:

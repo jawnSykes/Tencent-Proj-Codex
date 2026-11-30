@@ -598,8 +598,8 @@ def main(argv=None):
     parser.add_argument("--ground-polygon", help='JSON {"polygon": [[x, y], ...], "image_size": [w, h]} restricting the ground')
     parser.add_argument("--ground-top", type=float, default=0.45, help="ground search starts this far down the image (0..1)")
     parser.add_argument("--occluder-min-height", type=float, default=0.15, help="metres above the plane that count as occluders")
-    parser.add_argument("--depth-backend", choices=["moge", "depthpro2"], default="moge",
-                        help="monocular geometry model (Depth Pro 2 weights are research-only; see THIRD_PARTY.md)")
+    parser.add_argument("--depth-backend", choices=["moge", "depthpro2"], default="depthpro2",
+                        help="monocular geometry model (default Depth Pro 2, research-only weights, see THIRD_PARTY.md; moge for MoGe-2)")
     parser.add_argument("--model", default=DEFAULT_MODEL, help="MoGe-2 model (with --depth-backend moge)")
     parser.add_argument("--depthpro2-size", choices=DEPTHPRO2_SIZES, default=DEFAULT_DEPTHPRO2,
                         help="Depth Pro 2 model size (with --depth-backend depthpro2)")

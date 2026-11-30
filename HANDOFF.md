@@ -10,7 +10,7 @@ Current implementation: **25 November 2026**. Start the bundled app with `npm st
 - Animated mask-projected shadows with darker contact and height-dependent softness. Empty alpha produces no shadow; lifted feet reduce contact. Built-in strength is 0.74.
 - Scene calibration/settings, source-file bundles, synchronized seek/loop, matched baseline/alpha/depth views, PNG/manifest/timing export.
 - Optional offline OpenCV preparation with chroma/GrabCut/external-mask input, backward flow refinement, cut resets, support-anchor tracks and metadata.
-- Optional model tools, not needed by the app: SAM 2 mask generation (`tools/segment_sam2.py`) with a mask-vs-reference scorer (`tools/compare_masks.py`), MoGe-2 calibration of your own static backgrounds (`tools/calibrate_background.py`; Depth Pro 2 as an optional second backend under evaluation, `--depth-backend depthpro2`, compared by `tools/compare_depth_backends.py`), and Slurm/Apptainer jobs for running them on a GPU cluster (`tools/slurm/`, [CLUSTER.md](docs/CLUSTER.md)).
+- Optional model tools, not needed by the app: SAM 2 mask generation (`tools/segment_sam2.py`) with a mask-vs-reference scorer (`tools/compare_masks.py`), Depth Pro 2 calibration of your own static backgrounds (`tools/calibrate_background.py`, the default since 2026-11-30; MoGe-2 remains available with `--depth-backend moge`, compared by `tools/compare_depth_backends.py`), and Slurm/Apptainer jobs for running them on a GPU cluster (`tools/slurm/`, [CLUSTER.md](docs/CLUSTER.md)).
 - Tests, GitHub Actions CI, static build, explicit-allowlist handoff ZIP and checksum verification.
 
 ## Owner decisions and recent fixes
@@ -34,7 +34,7 @@ Current implementation: **25 November 2026**. Start the bundled app with `npm st
 | Procedural animation and WebM encoding | `web/demo.js`, `web/webm.js` |
 | Foreground preparation | `tools/prepare.py` |
 | SAM 2 masks, mask scoring, cluster jobs | `tools/segment_sam2.py`, `tools/compare_masks.py`, `tools/slurm/` |
-| Own static backgrounds (MoGe-2; Depth Pro 2 optional) | `tools/calibrate_background.py` |
+| Own static backgrounds (Depth Pro 2 default; MoGe-2 optional) | `tools/calibrate_background.py` |
 | MoGe-2 vs Depth Pro 2 calibration comparison | `tools/compare_depth_backends.py`, `tools/slurm/depth.sbatch`, `submit.py depth` |
 | Optional source download / real-case rebuild | `tools/fetch_real_media.py`, `tools/build_examples.py` |
 | Test and report map | `docs/VALIDATION.md` |
@@ -54,7 +54,7 @@ Current implementation: **25 November 2026**. Start the bundled app with `npm st
 1. Obtain representative course inputs, the target GPU, minimum FPS, preprocessing rules and comparison baseline. These are acceptance dependencies, not implemented features.
 2. Profile the complete interactive path on real hardware; address measured upload/decode/render bottlenecks while retaining 720p and detail.
 3. Improve contact/geometry and camera handling using actual failing footage. Add a held-out visual regression when replacing scenes or changing masks/depth.
-4. SAM 2 masks are validated on the cluster ([VALIDATION.md](docs/VALIDATION.md)): IoU 0.95–0.96 against the DAVIS manual masks, and the user preferred the SAM 2 scenes. Depth Pro 2 (Phase 2 of the [brief](docs/DEPTH_PRO_2_BRIEF.md)): the backend, the comparison tool and the cluster job are implemented and unit-tested; the image needs a rebuild with `requirements-depthpro2.txt`, then `fetch_weights` and `submit.py depth`. No Depth Pro 2 result exists yet, and the decision gate is still open. MoGe-2 stays the default. Occluder depth for background actors (Phase 3) follows the gate. Do not claim the GrabCut path handles everything.
+4. SAM 2 masks are validated on the cluster ([VALIDATION.md](docs/VALIDATION.md)): IoU 0.95–0.96 against the DAVIS manual masks, and the user preferred the SAM 2 scenes. Depth Pro 2 (Phase 2 of the [brief](docs/DEPTH_PRO_2_BRIEF.md)): after the cluster comparison the owner judged Depth Pro 2 better and made it the default calibration backend on 2026-11-30; MoGe-2 stays selectable. Occluder depth for background actors (Phase 3) follows the gate. Do not claim the GrabCut path handles everything.
 5. Pursue RGB-derived geometry/relighting and harder tiers after the required task passes.
 
 See [architecture](docs/ARCHITECTURE.md), [detailed usage](docs/USAGE.md), [validation](docs/VALIDATION.md), and the [agent starter brief](docs/AGENT_HANDOFF.md). The original [spec.pdf](spec.pdf) and archived notes in `docs/history/` supply background; `HANDOFF.md` and current code describe the shipped state.

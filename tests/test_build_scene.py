@@ -122,6 +122,34 @@ class Assemble(unittest.TestCase):
         self.assertTrue((self.local / "my-dog" / "scene.json").is_file())
         self.assertFalse((self.local / "my-dog" / "catalog-entry.json").exists())
 
+    def test_assemble_with_relighting_adds_geometry_light_and_harmonisation(self):
+        def fake_model(rgb):
+            h, w = rgb.shape[:2]
+            ys, xs = np.mgrid[0:h, 0:w]
+            bump = np.exp(-(((xs - w / 2) / (w / 4)) ** 2 + ((ys - h / 2) / (h / 4)) ** 2))
+            return {"depth": (5.0 - 0.5 * bump).astype(np.float32), "focallength_px": np.float64(w)}
+
+        argv = [x for x in self.argv if x != "--no-relight"] + ["--geometry-stride", "4"]
+        with mock.patch.object(cb, "load_depthpro2", return_value=(fake_model, None)):
+            bs.main(argv)
+        bundle = self.work / "bundle" / "my-dog"
+        scene = json.loads((bundle / "scene.json").read_text())
+        self.assertEqual(scene["media"]["geometry"], "geometry.webm")
+        self.assertEqual(scene["media"]["groundLight"], "ground-light.png")
+        geo, obj = bs.probe(bundle / "geometry.webm"), bs.probe(bundle / "object.webm")
+        self.assertEqual(geo, obj, "geometry matches the object's size, fps and frame count")
+        lighting = scene["lighting"]
+        self.assertEqual(set(lighting["key"]), {"direction", "color"})
+        self.assertAlmostEqual(float(np.linalg.norm(lighting["key"]["direction"])), 1, places=3)
+        self.assertEqual(len(lighting["source"]["sh"]), 4)
+        self.assertGreater(lighting["geometry"]["depthRange"], 0)
+        self.assertEqual(scene["shadow"]["mode"], "volume")
+        self.assertEqual(scene["shadow"]["directionSource"], "estimated")
+        self.assertGreaterEqual(abs(scene["shadow"]["direction"][1]), 0.05)
+        self.assertLessEqual({"exposure", "warmth", "contrast", "saturation"}, set(scene["appearance"]))
+        for name in ("ground-light.png", "relight-report.json", "relight-preview.jpg"):
+            self.assertTrue((bundle / name).is_file(), name)
+
 
 if __name__ == "__main__":
     unittest.main()

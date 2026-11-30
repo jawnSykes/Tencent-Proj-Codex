@@ -537,6 +537,7 @@ def load_subject(args):
 
 
 def calibrate(args):
+    """Write the scene folder; returns {scene, folder, fit (estimate_calibration), reference, geometry, size}."""
     source = Path(args.background).resolve()
     info = video_info(source)
     scene_id = args.id or slug(source.stem)
@@ -623,7 +624,7 @@ def calibrate(args):
           f"pitch {camera['pitch']:.1f} deg, roll {camera['roll']:+.2f} deg, fov {camera['fov']:.1f} deg; "
           f"median ground disagreement {ground_error:.3f} m; occluders {100 * occ_fraction:.1f}% of pixels")
     print(f"open http://localhost:4173/?example={scene_id}")
-    return scene
+    return dict(scene=scene, folder=out, fit=fit, reference=reference, geometry=geometry, size=size)
 
 
 def build_parser():

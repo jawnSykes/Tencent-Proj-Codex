@@ -136,7 +136,9 @@ def stage_assemble(a):
         import relight_prep
         relight_prep.prepare_subject(subject, a)
     cb, args = calibration_args(a, ["--subject-scene", str(subject), "--output-root", str(a.work / "bundle")])
-    cb.calibrate(args)
+    result = cb.calibrate(args)
+    if not a.no_relight:
+        relight_prep.prepare_scene(result, a)
     print(f"bundle: {a.work / 'bundle' / a.id}")
 
 
@@ -186,6 +188,8 @@ def build_parser():
     rel = ap.add_argument_group("relighting")
     rel.add_argument("--no-relight", action="store_true", help="skip relight preprocessing")
     rel.add_argument("--geometry-stride", type=int, default=1, help="run Depth Pro 2 on every Nth object frame")
+    rel.add_argument("--thickness-factor", type=float, default=1.0,
+                     help="subject front-to-back thickness relative to a round cross-section (volume shadow)")
     ap.add_argument("--device", default="auto", choices=["auto", "cuda", "mps", "cpu"])
     return ap
 

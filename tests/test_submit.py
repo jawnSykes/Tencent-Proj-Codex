@@ -181,6 +181,25 @@ class DryRunTests(unittest.TestCase):
         self.assertEqual(args[args.index("--work") + 1], "artifacts/cluster/scenes/my-dog")
         self.assertEqual(args[args.index("--height") + 1], "0.6")
 
+    def test_scene_prompt_from_a_mask(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(submit, "ROOT", Path(tmp)), \
+                mock.patch.object(submit, "require_input"):
+            self.run_dry(["scene", "--object", "web/assets/examples/media/camel-object.webm", "--background", "bg.mp4",
+                          "--box-from-mask", "web/assets/examples/media/camel-mask.webm", "--height", "1.65",
+                          "--name", "camel-park", "--dry-run"])
+            args = (Path(tmp) / "artifacts/cluster/scenes/camel-park/args.txt").read_text().splitlines()
+        self.assertEqual(args[args.index("--box-from-mask") + 1], "web/assets/examples/media/camel-mask.webm")
+        self.assertNotIn("--box", args)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            submit.parse(["segment", "--object", "o.mp4", "--box-from-mask", "m.webm"])
+
+    def test_default_scene_id_is_sanitised(self):
+        self.assertEqual(submit.scene_id("Dog Walk.v2"), "dog-walk-v2")
+        self.assertEqual(submit.scene_id("VIRAT_S_0001"), "virat-s-0001")
+        with self.assertRaises(SystemExit):
+            submit.scene_id("...")
+
     def test_scene_argument_errors(self):
         base = ["scene", "--object", "o.mp4", "--background", "b.mp4", "--box", "1", "2", "3", "4"]
         for argv in (base, base + ["--height", "1", "--name", "Bad Name"], ["scene", "--object", "o.mp4", "--height", "1"],

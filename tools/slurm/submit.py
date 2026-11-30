@@ -282,6 +282,14 @@ def scene_frames(a, info):
     return min(frames, int(round(a.object_duration * info["fps"]))) if a.object_duration else frames
 
 
+def scene_id(text):
+    """A valid scene id from a file stem or name (build_scene.py accepts [a-z0-9][a-z0-9-]{0,47})."""
+    value = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:48].strip("-")
+    if not value:
+        sys.exit(f"cannot make a scene id from {text!r}; pass --name")
+    return value
+
+
 def scene_args(a, name):
     """build_scene.py arguments shared by the three stages, one per line (argparse @file)."""
     args = ["--id", name, "--work", f"{SCENE_DIR}/{name}", "--object", a.object, "--background", a.background,
@@ -300,6 +308,8 @@ def scene_args(a, name):
             args += [flag, f"{x:g}", f"{y:g}"]
     if a.offload:
         args.append("--offload")
+    if a.box_from_mask:
+        args += ["--box-from-mask", a.box_from_mask]
     if a.no_relight:
         args.append("--no-relight")
     return args
@@ -307,7 +317,7 @@ def scene_args(a, name):
 
 def submit_scene(a):
     require_input(a.background)
-    name = a.name or Path(a.object).stem.lower().replace("_", "-")
+    name = a.name or scene_id(Path(a.object).stem)
     work = ROOT / SCENE_DIR / name
     work.mkdir(parents=True, exist_ok=True)
     args_file = f"{SCENE_DIR}/{name}/args.txt"
@@ -368,6 +378,7 @@ def parse(argv):
     depth.add_argument("--video-window", type=int, default=16)
     scene = ap.add_argument_group("scene (your foreground + your background -> app scene bundle)")
     scene.add_argument("--height", type=float, help="subject's physical height in metres (required for scene)")
+    scene.add_argument("--box-from-mask", help="prompt SAM 2 with this mask video's bounding box on --prompt-frame")
     scene.add_argument("--title", help="gallery title")
     scene.add_argument("--object-start", type=float, default=0.0, help="seconds into --object")
     scene.add_argument("--object-duration", type=float, help="seconds of --object to use (default: all)")
@@ -399,8 +410,10 @@ def parse(argv):
         ap.error("use --bg or --background, not both")
     if a.homography and not a.background:
         ap.error("--homography goes with --background (clips.py BACKGROUNDS carry their own)")
-    if a.object and not (a.box or a.point):
-        ap.error("--object needs a prompt: --box and/or --point")
+    if a.object and not (a.box or a.point or a.box_from_mask):
+        ap.error("--object needs a prompt: --box and/or --point (or --box-from-mask with scene)")
+    if a.box_from_mask and a.job != "scene":
+        ap.error("--box-from-mask works with 'scene' only")
     a.clips = a.clip or list(VALIDATION)
     return a
 

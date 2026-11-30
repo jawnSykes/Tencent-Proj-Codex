@@ -66,6 +66,22 @@ class Ingest(unittest.TestCase):
         self.assertEqual((tmp / "ingest" / "object.webm").stat().st_mtime_ns, mtime, "unchanged inputs are not re-encoded")
 
 
+    def test_segment_prompts_from_a_reference_mask(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        calls, real_run = [], bs.run
+        fake = lambda cmd: calls.append(cmd) if "segment_sam2.py" in str(cmd[1]) else real_run(cmd)  # noqa: E731
+        with mock.patch.object(bs, "run", side_effect=fake):
+            bs.main(["segment", "--id", "dog", "--work", str(tmp / "w"),
+                     "--object", str(MEDIA / "dog-object.webm"), "--box-from-mask", str(MEDIA / "dog-mask.webm"), "--device", "cpu"])
+        import compare_masks
+        box = [float(v) for v in compare_masks.reference_box(MEDIA / "dog-mask.webm", 0)]
+        sam2 = [str(c) for c in calls[0]]
+        i = sam2.index("--box")
+        self.assertEqual([float(v) for v in sam2[i + 1:i + 5]], [round(v, 2) for v in box])
+        self.assertIn(str(tmp / "w" / "segment" / "mask.webm"), sam2)
+
+
 class Assemble(unittest.TestCase):
     """prepare.py + calibration on bundled clips, with a seeded calibration cache instead of Depth Pro 2."""
 
@@ -149,6 +165,12 @@ class Assemble(unittest.TestCase):
         self.assertLessEqual({"exposure", "warmth", "contrast", "saturation"}, set(scene["appearance"]))
         for name in ("ground-light.png", "relight-report.json", "relight-preview.jpg"):
             self.assertTrue((bundle / name).is_file(), name)
+
+    def test_calibration_cache_recomputes_for_a_different_background(self):
+        (self.cache / "my-dog" / "source.json").write_text(json.dumps({"background": "other.mp4", "bytes": 1, "samples": 31}))
+        with mock.patch.object(cb, "run_depthpro2", side_effect=RuntimeError("recomputed")):
+            with self.assertRaisesRegex(RuntimeError, "recomputed"):
+                bs.main(["calibrate", "--id", "my-dog", "--background", str(MEDIA / "elephant-background.webm"), "--device", "cpu"])
 
 
 if __name__ == "__main__":

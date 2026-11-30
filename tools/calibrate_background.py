@@ -496,12 +496,20 @@ def estimate_calibration(geometry: dict, rng: np.random.Generator, ground_top: f
 # ---------------------------------------------------------------- main
 
 def background_geometry(args, source: Path, scene_id: str):
-    """Temporal-median reference frame and the depth backend's geometry, cached in scenes/calibration/<id>/."""
+    """Temporal-median reference frame and the depth backend's geometry, cached in scenes/calibration/<id>/.
+
+    The cache records which background (name, size, start) and settings it came from; a different one recomputes,
+    so reusing an id for a new background cannot pick up a stale calibration."""
     cache = CACHE / scene_id
     cache.mkdir(parents=True, exist_ok=True)
     reference_path = cache / "median.png"
     geometry_path = cache / backend_cache_name(args)
-    if reference_path.exists() and geometry_path.exists() and not args.force:
+    stamp_path = cache / "source.json"
+    stamp = {"background": source.name, "bytes": source.stat().st_size, "samples": args.samples}
+    stale = stamp_path.exists() and json.loads(stamp_path.read_text()) != stamp
+    if stale:
+        print(f"calibration cache {cache.name} was made from another background or settings; recomputing")
+    if reference_path.exists() and geometry_path.exists() and not args.force and not stale:
         reference = cv2.cvtColor(cv2.imread(str(reference_path)), cv2.COLOR_BGR2RGB)
         geometry = dict(np.load(geometry_path))
         print(f"using cached median frame and {geometry_path.name} in {cache.relative_to(ROOT)}")
@@ -513,6 +521,7 @@ def background_geometry(args, source: Path, scene_id: str):
         else:
             geometry = run_depthpro2(reference, args.depthpro2_size, args.device)
         np.savez_compressed(geometry_path, **geometry)
+        stamp_path.write_text(json.dumps(stamp) + "\n")
     return reference, geometry
 
 

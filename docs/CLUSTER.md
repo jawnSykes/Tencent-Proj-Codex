@@ -163,6 +163,25 @@ from `--object-start`. `--height` is the subject's real height in metres. The ba
 seconds after `--start` as the object clip lasts. All arguments are in `artifacts/cluster/scenes/<name>/args.txt`; a
 failed stage can be resubmitted by hand with `STAGE=<stage> ARGS=<that file> sbatch --gres=gpu:1 tools/slurm/scene.sbatch`.
 
+`--box-from-mask MASK.webm` prompts SAM 2 with a mask video's bounding box on `--prompt-frame` instead of `--box`, which
+is handy for clips that already have a reference mask. For example, the bundled camel and breakdancer against every
+background:
+
+```sh
+M=web/assets/examples/media
+for fg in camel:1.65 breakdance-flare:1.15; do
+  for bg in autumn-park:bg-autumn-park-table.mp4 virat-000002:VIRAT_S_000002.mp4 \
+            virat-040002:VIRAT_S_040002_03_001525_001569.mp4 virat-050201:VIRAT_S_050201_05_000890_000944.mp4; do
+    python3 tools/slurm/submit.py scene --object $M/${fg%%:*}-object.webm --box-from-mask $M/${fg%%:*}-mask.webm \
+        --height ${fg##*:} --background scenes/inputs/${bg##*:} --name ${fg%%:*}-${bg%%:*}
+  done
+done
+```
+
+Each scene is calibrated and segmented in its own jobs. A calibration cache records which background it came from
+and recomputes for a different one, so reusing a `--name` for a new background is safe. Without `--name`, the id is
+the object's file name made valid (`Dog Walk.v2.mp4` → `dog-walk-v2`).
+
 Then, on your machine:
 
 ```sh

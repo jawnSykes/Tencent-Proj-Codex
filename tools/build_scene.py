@@ -89,6 +89,9 @@ def stage_segment(a):
              "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4",
              "-g", "12", "-pix_fmt", "yuv420p", obj])
         meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+    if a.box_from_mask:            # bundled clips: prompt with the reference mask's bounds on the prompt frame
+        import compare_masks
+        a.box = [float(v) for v in compare_masks.reference_box(Path(a.box_from_mask), a.prompt_frame)]
     prompt = scale_prompts(a, scale)
     if not prompt:
         raise SystemExit("segment needs a prompt: --box and/or --point (source pixels)")
@@ -176,6 +179,7 @@ def build_parser():
     seg.add_argument("--box", nargs=4, type=float, metavar=("X", "Y", "W", "H"))
     seg.add_argument("--point", nargs=2, type=float, action="append", metavar=("X", "Y"))
     seg.add_argument("--negative-point", nargs=2, type=float, action="append", metavar=("X", "Y"))
+    seg.add_argument("--box-from-mask", help="prompt with this mask video's bounding box on --prompt-frame (e.g. a bundled clip's mask)")
     seg.add_argument("--prompt-frame", type=int, default=0)
     seg.add_argument("--checkpoint", default="facebook/sam2.1-hiera-large")
     seg.add_argument("--feather", type=float, default=1.0)
@@ -210,8 +214,8 @@ def parse(argv=None):
     for key in needs[a.stage]:
         if not getattr(a, key):
             ap.error(f"{a.stage} needs --{key}")
-    if a.stage in ("segment", "all") and not (a.box or a.point):
-        ap.error("SAM 2 needs a prompt: --box and/or --point (source pixels)")
+    if a.stage in ("segment", "all") and not (a.box or a.point or a.box_from_mask):
+        ap.error("SAM 2 needs a prompt: --box and/or --point (source pixels), or --box-from-mask")
     if a.height <= 0:
         ap.error("--height must be positive")
     a.work = (a.work or ROOT / "scenes" / "build" / a.id).resolve()

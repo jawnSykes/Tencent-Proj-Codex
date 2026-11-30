@@ -14,6 +14,7 @@
     "test:library": "node tests/library-browser.mjs",
     "capture:examples": "node tools/capture-examples.mjs",
     "test:shadows": "node tests/shadow-browser.mjs",
+    "test:relight": "node tests/relight-browser.mjs",
     "test:all:browser": "node tools/run-browser-tests.mjs",
     "build": "node tools/build.mjs",
     "handoff": "python3 tools/package_handoff.py",

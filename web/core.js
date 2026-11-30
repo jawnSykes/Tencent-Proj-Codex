@@ -5,8 +5,16 @@ export const DEFAULT_SCENE = {
   camera: { height: 3, distance: 8, targetZ: 0, fov: 45, roll: 0 },
   object: { height: 1.9, anchor: [0.5, 0.92], referenceHeight: 0.82, position: [0, 0], speed: 1.8, anchors: [] },
   key: { color: [0.05, 0.8, 0.18], tolerance: 0.22, softness: 0.16, spill: 0.85 },
-  shadow: { opacity: 0.72, radius: 0.35, direction: [0.85, -0.5], softness: 0.035 },
-  appearance: { exposure: 1, warmth: 0 },
+  shadow: { opacity: 0.72, radius: 0.35, direction: [0.85, -0.5], softness: 0.035, mode: 'silhouette' },
+  appearance: { exposure: 1, warmth: 0, contrast: 1, saturation: 1 },
+  // Relighting (tools/relight_prep.py writes it for own-footage scenes). Disabled by default: scenes without a
+  // lighting block render exactly as before.
+  lighting: {
+    enabled: false, strength: 0.8, delight: 0.5, wrap: 0.35, contactAO: 0.5, selfShadow: true, steps: 24,
+    key: { direction: [-0.6052, 0.712, 0.356], color: [1, 1, 1] }, ambient: [0.35, 0.35, 0.35],
+    source: { sh: [1, 0, 0, 0] }, geometry: { depthRange: 0.2, thicknessRange: 0.3 }, thickness: { factor: 1 },
+    groundMap: null,
+  },
   occlusion: { enabled: true, near: 1, far: 30, softness: 0.06 },
   playback: { duration: 8, loop: false },
   extraction: 'chroma',
@@ -22,6 +30,10 @@ export function mergeScene(value = {}) {
     }
   }
   // Media paths and preparation metadata are carried through for portable manifests.
+  if (value.lighting) {   // nested blocks merge with their defaults, so a partial manifest stays valid
+    const base = DEFAULT_SCENE.lighting;
+    for (const key of ['key', 'source', 'geometry', 'thickness']) scene.lighting[key] = { ...base[key], ...(value.lighting[key] || {}) };
+  }
   scene.media = value.media || {};
   scene.preparation = value.preparation || null;
   return validateScene(scene);
@@ -53,7 +65,10 @@ export function validateScene(s) {
   vector(s.shadow.direction, 'Shadow ground direction', 2, -4, 4);
   if(Math.abs(s.shadow.direction[1])<.05)throw new Error('Shadow ground direction needs a Z component of at least 0.05.');
   finite(s.shadow.softness, 'Shadow softness', 0, 1);
+  if (!['silhouette', 'volume'].includes(s.shadow.mode)) throw new Error('Shadow mode must be silhouette or volume.');
   finite(s.appearance.exposure, 'Exposure', 0.1, 4); finite(s.appearance.warmth, 'Warmth', -1, 1);
+  finite(s.appearance.contrast, 'Contrast', 0.5, 2); finite(s.appearance.saturation, 'Saturation', 0, 2);
+  validateLighting(s.lighting);
   finite(s.occlusion.near, 'Depth near', 0.01, 1000); finite(s.occlusion.far, 'Depth far', 0.02, 10000);
   if (s.occlusion.far <= s.occlusion.near) throw new Error('Depth far must exceed depth near.');
   finite(s.occlusion.softness, 'Depth softness', 0, 5); finite(s.playback.duration, 'Duration', 0.01, 86400);
@@ -73,6 +88,53 @@ export function validateScene(s) {
     layer.polygon.forEach((p) => vector(p, 'Layer vertex', 2, 0, 1));
   }
   return s;
+}
+
+function validateLighting(l) {
+  if (typeof l.enabled !== 'boolean' || typeof l.selfShadow !== 'boolean') throw new Error('Lighting enabled and selfShadow must be booleans.');
+  for (const key of ['strength', 'delight', 'wrap', 'contactAO']) finite(l[key], `Lighting ${key}`, 0, 1);
+  finite(l.steps, 'Lighting steps', 4, 48);
+  vector(l.key.direction, 'Key light direction', 3, -1.01, 1.01);
+  if (Math.abs(Math.hypot(...l.key.direction) - 1) > 0.02) throw new Error('Key light direction must be a unit vector.');
+  if (l.key.direction[1] <= 0) throw new Error('Key light must come from above the ground.');
+  vector(l.key.color, 'Key light colour', 3, 0, 8); vector(l.ambient, 'Ambient colour', 3, 0, 4);
+  vector(l.source.sh, 'Source lighting', 4, -4, 4);
+  finite(l.geometry.depthRange, 'Geometry depth range', 0.001, 10); finite(l.geometry.thicknessRange, 'Geometry thickness range', 0.001, 10);
+  finite(l.thickness.factor, 'Thickness factor', 0, 4);
+  if (l.groundMap !== null) {
+    if (typeof l.groundMap.src !== 'string') throw new Error('Ground light map needs a src.');
+    vector(l.groundMap.bounds, 'Ground light bounds', 4, -10000, 10000);
+    if (!(l.groundMap.bounds[2] > l.groundMap.bounds[0] && l.groundMap.bounds[3] > l.groundMap.bounds[1])) throw new Error('Ground light bounds must be increasing.');
+  }
+}
+
+// Key light helpers. Directions point from the surface towards the light, in app world coordinates
+// (x right, y up, z towards the camera). Azimuth 0 = light from behind the camera, 90 = from image right.
+export function lightFromAngles(azimuthDeg, elevationDeg) {
+  const a = azimuthDeg * Math.PI / 180, e = Math.max(1, Math.min(89, elevationDeg)) * Math.PI / 180;
+  return [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)];
+}
+export function lightAngles(direction) {
+  const [x, y, z] = direction;
+  return { azimuth: Math.atan2(x, z) * 180 / Math.PI, elevation: Math.asin(Math.max(-1, Math.min(1, y))) * 180 / Math.PI };
+}
+// Ground offset per unit height of a point's shadow: -L.xz / L.y (no clamps; used for body visibility).
+export function lightGroundOffset(direction) {
+  const y = Math.max(direction[1], 0.1);
+  return [-direction[0] / y, -direction[2] / y];
+}
+// The silhouette shadow's direction from a key light, with the guards validateScene needs (mirrors
+// tools/relight_prep.py guard_shadow): elevation at least 14 deg, |z| at least 0.08, each axis within +-4.
+export function shadowFromLight(direction) {
+  let [x, y, z] = direction;
+  const minElevation = 14 * Math.PI / 180;
+  if (Math.asin(Math.max(-1, Math.min(1, y))) < minElevation) {
+    const h = Math.hypot(x, z) || 1;
+    x = x / h * Math.cos(minElevation); z = z / h * Math.cos(minElevation); y = Math.sin(minElevation);
+  }
+  const d = [-x / y, -z / y];
+  if (Math.abs(d[1]) < 0.08) d[1] = d[1] < 0 ? -0.08 : (d[1] > 0 ? 0.08 : -0.08);
+  return d.map((v) => Math.max(-4, Math.min(4, v)));
 }
 
 // Pitch from the look-at target, unless an explicit `pitch` (degrees below the horizon; negative looks up)

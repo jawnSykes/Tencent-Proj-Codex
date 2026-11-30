@@ -97,10 +97,12 @@ def frame_geometry(depth: np.ndarray, focal_px: float, alpha: np.ndarray, thickn
     n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
     out["normal"] = np.where(inside[..., None], n, 0).astype(np.float32)
 
-    d_ref = float(np.median(depth[valid]))
+    d_ref = float(np.median(depth[core])) if core.sum() >= 50 else float(np.median(depth[valid]))
     front = (d_ref - np.where(valid, depth, d_ref)) * focal_px / d_ref / h     # towards the camera is positive
-    front = cv2.GaussianBlur(front.astype(np.float32), (0, 0), k)
     thick = thickness_map(alpha, thickness_factor) / h
+    # Edge pixels pick up the background's depth; a subject's depth relief cannot exceed its own thickness.
+    limit = max(float(thick.max()), 1e-3)
+    front = cv2.GaussianBlur(np.clip(front, -limit, limit).astype(np.float32), (0, 0), k)
     shift = float(np.median((front - thick / 2)[inside]))
     out["depth"] = np.where(inside, front - shift, 0).astype(np.float32)
     out["thickness"] = np.where(inside, thick, 0).astype(np.float32)
@@ -249,9 +251,9 @@ def prepare_subject(subject: Path, a, infer=None) -> dict:
     scene["media"]["geometry"] = "geometry.webm"
     scene["lighting"] = {
         "geometry": {"depthRange": round(depth_range, 5), "thicknessRange": round(thickness_range, 5),
-                     "layout": "2x2 luma tiles: normal.x, normal.y / depth, thickness"},
+                     "bakedThicknessFactor": factor, "layout": "2x2 luma tiles: normal.x, normal.y / depth, thickness"},
         "source": source_light(normals, lum),
-        "thickness": {"factor": factor},
+        "thickness": {"factor": 1.0},     # runtime scale on top of the baked thickness
     }
     scene.setdefault("preparation", {})["relight"] = {
         "tool": "tools/relight_prep.py", "depthModel": f"depthpro2-{getattr(a, 'depthpro2_size', 'l')}",
@@ -274,14 +276,14 @@ def color_stats(lin_rgb: np.ndarray) -> dict:
             "saturation": round(float(sat.mean()), 4)}
 
 
-def harmonise(fg: dict, bg: dict, amount: float = 0.5) -> dict:
+def harmonise(fg: dict, bg: dict, amount: float = 0.35) -> dict:
     """Appearance defaults moving the subject `amount` of the way (in log space) towards the background's statistics."""
     fy, by = max(float(np.dot(fg["mean"], LUMA)), 1e-4), max(float(np.dot(bg["mean"], LUMA)), 1e-4)
-    exposure = float(np.clip((by / fy) ** amount, 0.6, 1.6))
+    exposure = float(np.clip((by / fy) ** amount, 0.75, 1.33))
     q = ((bg["mean"][0] / max(bg["mean"][2], 1e-4)) / (fg["mean"][0] / max(fg["mean"][2], 1e-4))) ** (amount / 2)
-    warmth = float(np.clip((q - 1) / (0.15 * (q + 1)), -1, 1))     # shader: r * (1 + .15 w), b * (1 - .15 w)
-    contrast = float(np.clip((bg["logLumStd"] / max(fg["logLumStd"], 1e-3)) ** amount, 0.75, 1.3))
-    saturation = float(np.clip((bg["saturation"] / max(fg["saturation"], 1e-3)) ** amount, 0.7, 1.3))
+    warmth = float(np.clip((q - 1) / (0.15 * (q + 1)), -0.5, 0.5))   # shader: r * (1 + .15 w), b * (1 - .15 w)
+    contrast = float(np.clip((bg["logLumStd"] / max(fg["logLumStd"], 1e-3)) ** amount, 0.85, 1.15))
+    saturation = float(np.clip((bg["saturation"] / max(fg["saturation"], 1e-3)) ** amount, 0.8, 1.2))
     return {"exposure": round(exposure, 3), "warmth": round(warmth, 3), "contrast": round(contrast, 3),
             "saturation": round(saturation, 3)}
 
@@ -357,7 +359,10 @@ def ground_light(reference: np.ndarray, fit: dict, distance: float, cells: int =
     filled = blur(count) > 1e-3
     shade_y, lit_y = np.percentile(lum, [10, 90])
     shade = lin[lum <= shade_y].mean(0)
-    lit = lin[lum >= lit_y].mean(0)
+    # Sunlit pixels with a clipped channel (bright yellow leaves clip in red) would bias the lit colour.
+    unclipped = reference[ys, xs].max(axis=1) < 250
+    lit_set = (lum >= lit_y) & unclipped
+    lit = lin[lit_set].mean(0) if lit_set.sum() >= 50 else lin[lum >= lit_y].mean(0)
     diffuse = bool(lit_y < 1.25 * max(shade_y, 1e-4))
     vis = np.ones_like(cell_lum) if diffuse else np.clip((cell_lum - shade_y) / max(lit_y - shade_y, 1e-6), 0, 1)
     vis[~filled] = 1.0 if diffuse else float(np.median(vis[filled])) if filled.any() else 1.0
@@ -365,17 +370,34 @@ def ground_light(reference: np.ndarray, fit: dict, distance: float, cells: int =
             "diffuse": diffuse, "lit": lit.tolist(), "shade": shade.tolist()}
 
 
-def key_and_ambient(lit, shade, key: np.ndarray, diffuse: bool) -> tuple[list, list]:
-    """Key and ambient colours normalised so a fully lit, upward-facing surface has luminance 1.
+MAX_KEY_RATIO = 6.0     # sunlit : shaded irradiance for a surface facing the sun; outdoor scenes are roughly 3-10
 
-    Ground model: colour = albedo * (ambient + visibility * key * L.y)."""
+
+def key_and_ambient(lit, shade, key: np.ndarray, diffuse: bool) -> tuple[list, list]:
+    """Neutral key and ambient intensities from the shaded / lit ground luminance ratio, normalised so a fully lit,
+    upward-facing surface is white: ambient + key * L.y = 1.
+
+    Ground model: colour = albedo * (ambient + visibility * key * L.y). The key : ambient ratio is capped at
+    MAX_KEY_RATIO, because albedo differences between lit and shaded patches otherwise read as an implausibly hard
+    light. The colours are neutral on purpose: on real ground (yellow leaves in sun, brown litter in shade) the
+    per-channel ratio measures albedo, not skylight vs sunlight, and gave a cyan sun. Colour comes from
+    harmonisation instead; ground_tint() reports the measured ratio."""
     lit, shade = np.asarray(lit, float), np.asarray(shade, float)
-    norm = max(float(lit @ LUMA), 1e-4)
     if diffuse:
-        return [0.0, 0.0, 0.0], [round(float(v), 4) for v in lit / norm]
-    ambient = shade / norm
-    key_color = (lit - shade) / norm / max(float(key[1]), 0.25)
-    return [round(float(v), 4) for v in np.clip(key_color, 0, 4)], [round(float(v), 4) for v in np.clip(ambient, 0, 2)]
+        return [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]
+    ly = max(float(key[1]), math.sin(math.radians(MIN_ELEVATION_DEG)))
+    # Brightness: the shaded / lit luminance ratio r, floored so key : ambient = (1 - r) / (r L.y) <= MAX_KEY_RATIO.
+    r = float(shade @ LUMA) / max(float(lit @ LUMA), 1e-4)
+    r = float(np.clip(r, 1 / (1 + MAX_KEY_RATIO * ly), 0.95))
+    ambient, key_color = r, (1 - r) / ly
+    return [round(key_color, 4)] * 3, [round(ambient, 4)] * 3
+
+
+def ground_tint(lit, shade) -> list:
+    """Per-channel shaded / lit ratio relative to its luminance (diagnostic only; see key_and_ambient)."""
+    lit, shade = np.asarray(lit, float), np.asarray(shade, float)
+    ratio = shade / np.maximum(lit, 1e-4)
+    return [round(float(v), 4) for v in ratio / max(float(ratio @ LUMA), 1e-4)]
 
 
 def prepare_scene(result: dict, a=None) -> dict:
@@ -395,8 +417,8 @@ def prepare_scene(result: dict, a=None) -> dict:
     key_color, ambient = key_and_ambient(gl["lit"], gl["shade"], key, gl["diffuse"])
 
     cv2.imwrite(str(folder / "ground-light.png"), np.uint8(np.clip(gl["map"] * 255 + 0.5, 0, 255)))
-    lower = reference[reference.shape[0] // 2:].reshape(-1, 3)
-    bg_stats = color_stats(linear(lower[rng.choice(len(lower), min(40000, len(lower)), replace=False)]))
+    pixels = reference.reshape(-1, 3)          # whole frame: closer to the illuminant (gray world) than the ground's albedo
+    bg_stats = color_stats(linear(pixels[rng.choice(len(pixels), min(40000, len(pixels)), replace=False)]))
     fg_stats = scene.get("preparation", {}).get("foreground", {}).get("relight", {}).get("foreground") \
         or (scene.get("preparation", {}).get("relight") or {}).get("foreground")
     lighting = scene.get("lighting", {})
@@ -415,7 +437,8 @@ def prepare_scene(result: dict, a=None) -> dict:
     report = {"key": {**key_info, "direction": lighting["key"]["direction"], "color": key_color,
                       "elevationDeg": round(math.degrees(math.asin(float(np.clip(key[1], -1, 1)))), 2)},
               "ambient": ambient, "shadow": {"direction": shadow_direction, **guard_notes},
-              "ground": {"bounds": gl["bounds"], "diffuse": gl["diffuse"], "litLinear": gl["lit"], "shadeLinear": gl["shade"]},
+              "ground": {"bounds": gl["bounds"], "diffuse": gl["diffuse"], "litLinear": gl["lit"], "shadeLinear": gl["shade"],
+                         "shadeTint": ground_tint(gl["lit"], gl["shade"])},
               "harmonisation": {"background": bg_stats, "foreground": fg_stats, "appearance": scene.get("appearance")},
               "limits": "Single-view estimate: monocular normals, one background frame, guessed subject thickness."}
     scene.setdefault("preparation", {})["lighting"] = report

@@ -2,6 +2,9 @@
 
 ## Unreleased — own static backgrounds
 
+- Added `tools/build_scene.py` and `submit.py scene` (`tools/slurm/scene.sbatch`): your own foreground + static background → SAM 2 mask, Depth Pro 2 calibration, prepare.py anchor track and relight preprocessing → a self-contained scene bundle, locally or as a Slurm job graph (segment ∥ calibrate → assemble).
+- Added `tools/relight_prep.py`: a subject geometry video (normals, front depth and thickness tiles), source and key light estimates, a ground light map, harmonisation defaults and the shadow direction locked to the key light, with range guards.
+- Added optional `lighting` (relighting with partial de-light, ground-shade visibility, contact occlusion, light wrap and self-shadowing), `appearance.contrast` / `saturation`, `shadow.mode: volume` (a ray-marched shadow through the subject's guessed volume, still driven by the current mask), and a Lighting panel. Scenes without `lighting` render unchanged.
 - Added optional `camera.roll` (degrees, ±45, default 0) to the camera model, applied identically in `core.js` and the shader; existing manifests render unchanged.
 - Added optional `camera.pitch` (degrees below the horizon, -45 to 89) that overrides the look-at pitch, so cameras tilted up toward the horizon are representable; absent means the previous behaviour.
 - Depth Pro 2 is now the default `calibrate_background.py` backend (owner decision after the cluster comparison, 2026-11-30); `--depth-backend moge` keeps MoGe-2.

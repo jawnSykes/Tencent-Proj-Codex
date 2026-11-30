@@ -39,7 +39,17 @@ The current foreground silhouette is projected onto the ground, rather than usin
 
 Multiple nearby samples soften the cast shadow with increasing height. A tighter lower-mask term darkens contact; samples farther above the ground receive less weight. A lifted foot loses contact darkening, and empty alpha leaves no shadow. Background actor depth can occlude shadow fragments. The strength slider controls both components.
 
-This is a silhouette approximation. It does not recover the object's 3D volume, cast onto arbitrary surfaces, estimate all scene lighting, or relight the object.
+The silhouette shadow is a camera-view approximation. The optional volume shadow and relighting (below) are estimates from a single view; neither casts onto arbitrary surfaces.
+
+## Relighting (optional)
+
+Scenes built by `tools/build_scene.py` carry a `lighting` block, a subject geometry video and a ground light map. `tools/relight_prep.py` derives them offline. Depth Pro 2 on the object frames gives normals and front depth, and the mask's distance transform gives a thickness guess. Order-1 spherical-harmonic fits give the subject's source light and the background's key light; the key falls back to the bundled default direction when the background normals cannot fix it. Lit vs shaded ground pixels give the key/ambient colour and a top-down visibility map.
+
+In the shader the subject is harmonised (exposure, warmth, contrast, saturation), its source light partly divided out, and it is relit with `ambient + key × n·L × visibility`. Visibility comes from the ground map, sampled where each body point's light ray meets the ground, and optionally from self-shadow rays through the subject's volume. Contact occlusion and an edge light wrap follow. The baseline and alpha views are unaffected.
+
+Two shadow modes share the current-frame mask. The **silhouette** shadow projects the camera-view outline along `shadow.direction`; it is cheap but wrong for side light. The **volume** shadow marches four rays in a small cone from each ground point toward the key light, through the mask extruded between the front surface and front − thickness. It needs the geometry stream and costs up to 4 × `steps` mask + geometry lookups for ground pixels whose ray enters the subject's bounding box; most ground pixels exit after a box test. With an estimated light, the silhouette direction is clamped to the app's range (elevation at least 14°, |z| at least 0.08) and the preprocessing report warns when the light is more than 60° off the view axis.
+
+All of this is a single-view approximation: monocular normals, one background frame and a guessed back side. It is not 3D relighting.
 
 ## Prepared media
 

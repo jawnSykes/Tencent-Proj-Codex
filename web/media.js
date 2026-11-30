@@ -57,7 +57,7 @@ export class VideoPair {
   async seek(time){await Promise.all(Object.values(this.items).filter((x)=>x.element instanceof HTMLVideoElement).map((x)=>seekVideo(x.element,time)));}
   synchronize(){
     if(!this.playing||!this.ready)return;
-    for(const name of ['object','mask','depth']){
+    for(const name of ['object','mask','depth','geometry']){
       const element=this.items[name]?.element;
       if(!(element instanceof HTMLVideoElement)||element.seeking)continue;
       const target=localTime(this.time,element.duration);

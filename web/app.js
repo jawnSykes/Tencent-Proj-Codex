@@ -1,4 +1,4 @@
-import { mergeScene, move, anchorAt, trajectoryAt, FrameMetrics } from './core.js';
+import { mergeScene, move, anchorAt, trajectoryAt, FrameMetrics, lightAngles, lightFromAngles, shadowFromLight } from './core.js';
 import { Renderer } from './renderer.js';
 import { DemoSources, recordDemoPair } from './demo.js';
 import { VideoPair, loadVideo, loadImage } from './media.js';
@@ -48,6 +48,17 @@ function updateControls(){
   $('scene-name').textContent=s.name;$('resolution-label').textContent=`${s.output.width} × ${s.output.height}`;
   $('output-size').innerHTML=`${Math.min(s.output.width,s.output.height)}<small> p</small>`;
   $('timeline').max=duration();
+  const l=s.lighting,geometry=!!pair.items.geometry&&!state.activeDemo;
+  $('lighting-enabled').checked=l.enabled;$('shadow-mode').value=s.shadow.mode;$('self-shadow').checked=l.selfShadow;
+  $('shadow-mode').querySelector('[value=volume]').disabled=!geometry;$('self-shadow').disabled=!geometry;
+  const angles=lightAngles(l.key.direction);
+  for(const [id,value,digits] of [['light-strength',l.strength,2],['delight',l.delight,2],['wrap',l.wrap,2],['contact-ao',l.contactAO,2],
+    ['contrast',s.appearance.contrast,2],['saturation',s.appearance.saturation,2],['key-azimuth',angles.azimuth,0],['key-elevation',angles.elevation,0]]){
+    $(id).value=value;$(`${id}-value`).value=Number(value).toFixed(digits);
+  }
+  const estimate=s.preparation?.lighting?.key;
+  $('lighting-info').textContent=estimate?`Key light ${estimate.estimated?'estimated from the background':'default ('+estimate.reason+')'}${s.preparation.lighting.shadow?.warning?'. '+s.preparation.lighting.shadow.warning:''}. Azimuth 0 = light from behind the camera.`
+    :'Own-footage scenes built with tools/build_scene.py carry estimated lighting. Azimuth 0 = light from behind the camera.';
 }
 function updateSourceLabels(){
   const example=examples.find((item)=>item.id===selectedExampleId);
@@ -87,6 +98,11 @@ function validateAux(items){
     if(mask.videoWidth!==object.videoWidth||mask.videoHeight!==object.videoHeight)throw new Error('Mask dimensions must exactly match the object video.');
     if(Math.abs(mask.duration-object.duration)>.15)throw new Error('Mask duration must match the object video within 150 ms.');
   }
+  if(items.geometry&&object){
+    const geometry=items.geometry.element;
+    if(geometry.videoWidth!==object.videoWidth||geometry.videoHeight!==object.videoHeight)throw new Error('Geometry dimensions must exactly match the object video.');
+    if(Math.abs(geometry.duration-object.duration)>.15)throw new Error('Geometry duration must match the object video within 150 ms.');
+  }
   const depth=items.depth?.element,bg=items.background?.element;
   if(depth&&bg){
     const [w,h]=dimensions(depth);
@@ -105,12 +121,14 @@ async function loadSource(name,file){
   await withBusy(async()=>{
     const item=name==='depth'&&file.type.startsWith('image/')?await loadImage(file):await loadVideo(file);
     const candidate={...pair.items,[name]:item};
-    if(name==='object')delete candidate.mask;
-    if(name==='background')delete candidate.depth;
+    if(name==='object'){delete candidate.mask;delete candidate.geometry;}
+    if(name==='background'){delete candidate.depth;delete candidate.groundLight;}
     try{validateAux(candidate);}catch(error){item.dispose();throw error;}
     await setPlaying(false);
     if(name==='object'&&pair.items.mask){pair.items.mask.dispose();delete pair.items.mask;if(state.scene.extraction==='mask')state.scene.extraction='chroma';}
+    if(name==='object'&&pair.items.geometry){pair.items.geometry.dispose();delete pair.items.geometry;state.scene.shadow.mode='silhouette';}
     if(name==='background'&&pair.items.depth){pair.items.depth.dispose();delete pair.items.depth;}
+    if(name==='background'&&pair.items.groundLight){pair.items.groundLight.dispose();delete pair.items.groundLight;state.scene.lighting.groundMap=null;}
     pair.replace(name,item);
     if(name==='background'){
       const ratio=item.element.videoWidth/item.element.videoHeight;
@@ -133,14 +151,16 @@ async function loadBundle(manifest,resolveAsset){
   const scene=mergeScene(manifest),items={};
   if(!scene.media.background||!scene.media.object)throw new Error('A scene bundle needs media.background and media.object.');
   try{
-    for(const key of ['background','object','mask','depth']){
+    if(scene.lighting.groundMap&&!scene.media.groundLight)scene.media.groundLight=scene.lighting.groundMap.src;
+    for(const key of ['background','object','mask','depth','geometry','groundLight']){
       const name=scene.media[key];if(!name)continue;
       const asset=resolveAsset(name);
       if(!asset)throw new Error(`Missing scene asset: ${name}. Select the manifest and all media files together.`);
-      const isImage=key==='depth'&&(typeof asset==='string'?/\.(png|jpg|jpeg|webp)$/i.test(asset):asset.type.startsWith('image/'));
+      const isImage=key==='groundLight'||key==='depth'&&(typeof asset==='string'?/\.(png|jpg|jpeg|webp)$/i.test(asset):asset.type.startsWith('image/'));
       items[key]=await (isImage?loadImage:loadVideo)(asset);
     }
     if(scene.extraction==='mask'&&!items.mask)throw new Error('Mask extraction requires media.mask.');
+    if(scene.shadow.mode==='volume'&&!items.geometry)scene.shadow.mode='silhouette';   // volume needs the geometry stream
     validateAux(items);
     const bg=items.background.element;
     if(Math.abs(scene.output.width/scene.output.height-bg.videoWidth/bg.videoHeight)>.01)throw new Error('Output and background aspect ratios must match. Set output dimensions in the scene manifest.');
@@ -231,7 +251,7 @@ function frame(now){
       const object=sources.object;
       const objectTime=state.activeDemo?state.time:(object.presentedTime??object.currentTime);
       const renderKey=JSON.stringify([state.scene,state.time,state.position,state.grid,state.viewMode,
-        ...['background','object','mask','depth'].map((key)=>sources[key]?.presentedFrames)]);
+        ...['background','object','mask','depth','geometry'].map((key)=>sources[key]?.presentedFrames)]);
       let gpu=null;
       if(state.playing||lastRenderKey!==renderKey){
         lastRenderKey=renderKey;
@@ -272,6 +292,21 @@ function wire(){
   for(const [id,section,key] of [['tolerance','key','tolerance'],['softness','key','softness'],['height','object','height'],['shadow','shadow','opacity'],['exposure','appearance','exposure']]){
     $(id).oninput=(e)=>{state.scene[section][key]=Number(e.target.value);$(`${id}-value`).value=Number(e.target.value).toFixed(2);};
   }
+  for(const [id,section,key] of [['light-strength','lighting','strength'],['delight','lighting','delight'],['wrap','lighting','wrap'],
+    ['contact-ao','lighting','contactAO'],['contrast','appearance','contrast'],['saturation','appearance','saturation']]){
+    $(id).oninput=(e)=>{state.scene[section][key]=Number(e.target.value);$(`${id}-value`).value=Number(e.target.value).toFixed(2);};
+  }
+  for(const id of ['key-azimuth','key-elevation'])$(id).oninput=()=>{
+    const direction=lightFromAngles(Number($('key-azimuth').value),Number($('key-elevation').value));
+    state.scene.lighting.key.direction=direction;state.scene.shadow.direction=shadowFromLight(direction);state.scene.shadow.directionSource='manual';
+    $('key-azimuth-value').value=$('key-azimuth').value;$('key-elevation-value').value=$('key-elevation').value;
+  };
+  $('lighting-enabled').onchange=(e)=>{state.scene.lighting.enabled=e.target.checked;};
+  $('self-shadow').onchange=(e)=>{state.scene.lighting.selfShadow=e.target.checked;};
+  $('shadow-mode').onchange=(e)=>{
+    if(e.target.value==='volume'&&!pair.items.geometry){e.target.value='silhouette';status('The volume shadow needs a subject geometry stream (tools/build_scene.py).',true);return;}
+    state.scene.shadow.mode=e.target.value;
+  };
   $('key-color').oninput=(e)=>{state.scene.key.color=[1,3,5].map((i)=>parseInt(e.target.value.slice(i,i+2),16)/255);};
   $('extraction').onchange=(e)=>{
     if(e.target.value==='mask'&&!pair.items.mask){e.target.value=state.scene.extraction;status('Load a matching alpha mask video before selecting mask extraction.',true);return;}

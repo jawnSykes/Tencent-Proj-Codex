@@ -144,7 +144,21 @@ class SceneLight(unittest.TestCase):
         self.assertTrue(gl["diffuse"])
         self.assertTrue(np.all(gl["map"] == 1))
         key, ambient = rp.key_and_ambient(gl["lit"], gl["shade"], rp.DEFAULT_KEY, True)
-        self.assertEqual(key, [0, 0, 0])
+        self.assertEqual((key, ambient), ([0, 0, 0], [1, 1, 1]))
+
+    def test_light_intensities_are_neutral_normalised_and_capped(self):
+        L = rp.DEFAULT_KEY
+        albedo = np.array([.6, .45, .1])
+        key, ambient = rp.key_and_ambient(albedo * 1.0, albedo * .3, L, False)
+        self.assertEqual(len(set(key)), 1, "neutral key")
+        self.assertEqual(len(set(ambient)), 1, "neutral ambient")
+        self.assertAlmostEqual(ambient[0] + key[0] * L[1], 1.0, places=3)
+        self.assertAlmostEqual(ambient[0], .3, places=3, msg="ambient = shaded / lit luminance ratio")
+        # Very dark "shade" (dark albedo, not shade) is capped to a plausible sun : shade ratio.
+        key, ambient = rp.key_and_ambient(albedo, albedo * .01, np.array([-.9, .19, -.39]), False)
+        self.assertLessEqual(key[0] / ambient[0], rp.MAX_KEY_RATIO + 1e-3)
+        tint = rp.ground_tint(np.array([.8, .8, .8]), np.array([.2, .25, .35]))
+        self.assertGreater(tint[2], tint[0], "the diagnostic tint still reports bluer shade")
 
     def test_harmonise_is_neutral_for_matching_statistics(self):
         stats = {"mean": [.2, .18, .15], "logLumStd": .8, "saturation": .3}

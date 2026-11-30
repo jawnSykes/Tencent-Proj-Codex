@@ -23,3 +23,4 @@ BACKGROUNDS = {
                      "homography": f"{INPUTS}/homographies/VIRAT_0502_homography_img2world.txt"},
 }
 DEPTH_DIR = "artifacts/cluster/depth"
+SCENE_DIR = "artifacts/cluster/scenes"   # own-footage scene builds (submit.py scene): <name>/args.txt, ingest/, bundle/

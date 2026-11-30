@@ -164,6 +164,41 @@ class DryRunTests(unittest.TestCase):
         self.assertIn("--partition=p", line)
         self.assertIn("DEVICE=cpu", line)
 
+    def test_scene_chains_assemble_after_segment_and_calibrate(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(submit, "ROOT", Path(tmp)), \
+                mock.patch.object(submit, "require_input"):
+            text = self.run_dry(["scene", "--object", "scenes/inputs/fg.mp4", "--background", "scenes/inputs/bg.mp4",
+                                 "--box", "1", "2", "3", "4", "--height", "0.6", "--name", "my-dog", "--dry-run"])
+            args = (Path(tmp) / "artifacts/cluster/scenes/my-dog/args.txt").read_text().splitlines()
+        lines = [ln for ln in text.splitlines() if "sbatch --parsable" in ln]
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(all("scene.sbatch" in ln and "--gres=gpu:1" in ln for ln in lines))
+        self.assertEqual([ln.split("STAGE=")[1].split()[0] for ln in lines], ["segment", "calibrate", "assemble"])
+        self.assertIn("--dependency=afterok:<scene my-dog: segment>:<scene my-dog: calibrate>", lines[2].replace("'", ""))
+        self.assertIn("build_scene.py install artifacts/cluster/scenes/my-dog/bundle/my-dog", text)
+        self.assertEqual(args[args.index("--box") + 1:args.index("--box") + 5], ["1", "2", "3", "4"])
+        self.assertEqual(args[args.index("--work") + 1], "artifacts/cluster/scenes/my-dog")
+        self.assertEqual(args[args.index("--height") + 1], "0.6")
+
+    def test_scene_argument_errors(self):
+        base = ["scene", "--object", "o.mp4", "--background", "b.mp4", "--box", "1", "2", "3", "4"]
+        for argv in (base, base + ["--height", "1", "--name", "Bad Name"], ["scene", "--object", "o.mp4", "--height", "1"],
+                     base + ["--height", "1", "--geometry-stride", "0"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                submit.parse(argv)
+        self.assertEqual(submit.parse(base + ["--height", "1"]).job, "scene")
+
+    def test_scene_size_and_frames_follow_build_scene(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import build_scene
+        info = {"frames": 300, "fps": 30.0, "width": 3840, "height": 2160}
+        w, h, _ = build_scene.normalised_size(3840, 2160, submit.SCENE_MAX_SHORT)
+        self.assertEqual((submit.scene_size(info)["width"], submit.scene_size(info)["height"]), (w, h))
+        a = submit.parse(["scene", "--object", "o", "--background", "b", "--box", "1", "2", "3", "4", "--height", "1",
+                          "--object-start", "2", "--object-duration", "3"])
+        self.assertEqual(submit.scene_frames(a, info), 90)
+
 
 if __name__ == "__main__":
     unittest.main()

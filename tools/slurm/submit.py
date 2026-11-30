@@ -8,6 +8,8 @@ node with any Python 3 (stdlib only; clips are probed with OpenCV if it is impor
     python3 tools/slurm/submit.py validate                 # score existing masks against the manual masks
     python3 tools/slurm/submit.py depth                    # MoGe-2 vs Depth Pro 2 on every background in clips.py
     python3 tools/slurm/submit.py depth --bg autumn-park   # one of them; --background FILE [--homography H] for others
+    python3 tools/slurm/submit.py scene --object scenes/inputs/fg.mp4 --background scenes/inputs/bg.mp4 \
+        --box 410 120 260 520 --height 0.6 --name my-dog   # your own scene: segment || calibrate -> assemble
     ... --size small --dry-run                             # SAM 2.1 small; print estimates + sbatch lines only
     ... -- --partition=gpu --qos=short                     # anything after -- goes to sbatch untouched
 
@@ -21,6 +23,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -28,7 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from clips import BACKGROUNDS, DEPTH_DIR, SEGMENT_DIR, VALIDATION  # noqa: E402  (stdlib only)
+from clips import BACKGROUNDS, DEPTH_DIR, SCENE_DIR, SEGMENT_DIR, VALIDATION  # noqa: E402  (stdlib only)
 
 ASSETS = Path(os.environ.get("ASSETS", "~/grounded_assets")).expanduser()
 SIF = Path(os.environ.get("SIF", ASSETS / "grounded-ml.sif"))
@@ -256,13 +259,96 @@ def submit_depth(a, name, video, homography):
                   gpu=a.device != "cpu", notes=notes)
 
 
+# Own-footage scenes (scene.sbatch). Object frames are normalised to a short side of at most SCENE_MAX_SHORT first.
+SCENE_MAX_SHORT = 1080
+SCENE_RATES = {
+    "ingest_per_frame": .05,      # assumed: VP9 encode at 1080p
+    "prepare_per_frame": .05,     # measured ~0.02 s/frame at 960x720 (prepare.py, supplied mask); doubled for 1080p
+    "relight_fit_per_frame": .05, # assumed: normals, SH fit and geometry encode per object frame
+    "calibrate_decode_s": 60,     # assumed: temporal median over 31 sampled background frames
+}
+SCENE_MEM = {"assemble_gb": 10, "calibrate_gb": 10}   # Depth Pro 2 L peak 9.9 GB GPU (measured); host RAM assumed
+
+
+def scene_size(info):
+    """Normalised object size as tools/build_scene.py makes it."""
+    scale = min(1.0, SCENE_MAX_SHORT / min(info["width"], info["height"]))
+    return {**info, "width": round(info["width"] * scale / 2) * 2, "height": round(info["height"] * scale / 2) * 2}
+
+
+def scene_frames(a, info):
+    start = int(round(a.object_start * info["fps"]))
+    frames = max(0, info["frames"] - start)
+    return min(frames, int(round(a.object_duration * info["fps"]))) if a.object_duration else frames
+
+
+def scene_args(a, name):
+    """build_scene.py arguments shared by the three stages, one per line (argparse @file)."""
+    args = ["--id", name, "--work", f"{SCENE_DIR}/{name}", "--object", a.object, "--background", a.background,
+            "--height", f"{a.height:g}", "--object-start", f"{a.object_start:g}", "--start", f"{a.start:g}",
+            "--prompt-frame", str(a.prompt_frame), "--checkpoint", CHECKPOINTS[a.size], "--feather", f"{a.feather:g}",
+            "--depthpro2-size", a.depthpro2_size, "--geometry-stride", str(a.geometry_stride),
+            "--max-short", str(SCENE_MAX_SHORT)]
+    if a.object_duration:
+        args += ["--object-duration", f"{a.object_duration:g}"]
+    if a.title:
+        args += ["--title", a.title]
+    if a.box:
+        args += ["--box", *(f"{v:g}" for v in a.box)]
+    for flag, points in (("--point", a.point), ("--negative-point", a.negative_point)):
+        for x, y in points or []:
+            args += [flag, f"{x:g}", f"{y:g}"]
+    if a.offload:
+        args.append("--offload")
+    if a.no_relight:
+        args.append("--no-relight")
+    return args
+
+
+def submit_scene(a):
+    require_input(a.background)
+    name = a.name or Path(a.object).stem.lower().replace("_", "-")
+    work = ROOT / SCENE_DIR / name
+    work.mkdir(parents=True, exist_ok=True)
+    args_file = f"{SCENE_DIR}/{name}/args.txt"
+    (ROOT / args_file).write_text("\n".join(scene_args(a, name)) + "\n")
+    obj = scene_size(clip_info(a.object))
+    frames = scene_frames(a, obj)
+    obj_px = {**obj, "frames": frames}
+    bg = clip_info(a.background)
+    gpu = a.device != "cpu"
+    rates = DEPTH_RATES["cpu" if a.device == "cpu" else "gpu"]
+    env = lambda stage: {"STAGE": stage, "ARGS": args_file, "DEVICE": a.device}  # noqa: E731
+
+    seg_work, seg_mem = segment_estimate(obj_px, a.size, a.device, a.offload)
+    seg_work += frames * SCENE_RATES["ingest_per_frame"]
+    segment = submit(a, "scene.sbatch", f"scene {name}: segment", env("segment"), seg_work, seg_mem, gpu, notes=[
+        f"{a.object}: {frames} frames @ {obj['fps']:.2f} fps, normalised to {obj['width']}x{obj['height']}; "
+        f"SAM 2.1 {a.size}"])
+    cal_work = SCENE_RATES["calibrate_decode_s"] + rates[a.depthpro2_size] * bg["width"] * bg["height"] / DEPTH_REF_PX
+    calibrate = submit(a, "scene.sbatch", f"scene {name}: calibrate", env("calibrate"), cal_work,
+                       SCENE_MEM["calibrate_gb"], gpu, notes=[
+        f"{a.background}: {bg['width']}x{bg['height']}; Depth Pro 2 {a.depthpro2_size} on the median frame"])
+    relight = 0 if a.no_relight else frames / a.geometry_stride * (
+        rates[a.depthpro2_size] * obj["width"] * obj["height"] / DEPTH_REF_PX) + frames * SCENE_RATES["relight_fit_per_frame"]
+    asm_work = frames * SCENE_RATES["prepare_per_frame"] + relight + SCENE_RATES["calibrate_decode_s"]
+    assemble = submit(a, "scene.sbatch", f"scene {name}: assemble", env("assemble"), asm_work, SCENE_MEM["assemble_gb"],
+                      gpu and not a.no_relight, after=[segment, calibrate], notes=[
+        "prepare.py" + ("" if a.no_relight else f" + relight preprocessing (Depth Pro 2 on every {a.geometry_stride} frame(s))")
+        + f" -> {SCENE_DIR}/{name}/bundle/{name}/"])
+    print(f"\nwhen {assemble} finishes, on your machine:\n"
+          f"  rsync -a CLUSTER:REPO/{SCENE_DIR}/{name}/bundle/{name}/ {SCENE_DIR}/{name}/bundle/{name}/\n"
+          f"  python tools/build_scene.py install {SCENE_DIR}/{name}/bundle/{name}")
+    return assemble
+
+
 def parse(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog="options after -- go to sbatch, e.g. -- --partition=NAME")
-    ap.add_argument("job", choices=["segment", "validate", "all", "depth"])
+    ap.add_argument("job", choices=["segment", "validate", "all", "depth", "scene"])
     ap.add_argument("--clip", action="append", choices=list(VALIDATION), help="bundled validation clip (repeatable)")
     ap.add_argument("--object", help="your own object video, relative to the repo root")
-    ap.add_argument("--name", help="output folder name for --object (default: its file stem)")
+    ap.add_argument("--name", help="output folder name / scene id (default: the --object or --background file stem)")
     ap.add_argument("--box", nargs=4, type=float, metavar=("X", "Y", "W", "H"))
     ap.add_argument("--point", nargs=2, type=float, action="append", metavar=("X", "Y"))
     ap.add_argument("--negative-point", nargs=2, type=float, action="append", metavar=("X", "Y"))
@@ -280,16 +366,35 @@ def parse(argv):
     depth.add_argument("--frames", type=int, default=10, help="individual frames per backend (stability)")
     depth.add_argument("--video-frames", type=int, default=32, help="frames for Depth Pro 2 infer_video (0 skips)")
     depth.add_argument("--video-window", type=int, default=16)
+    scene = ap.add_argument_group("scene (your foreground + your background -> app scene bundle)")
+    scene.add_argument("--height", type=float, help="subject's physical height in metres (required for scene)")
+    scene.add_argument("--title", help="gallery title")
+    scene.add_argument("--object-start", type=float, default=0.0, help="seconds into --object")
+    scene.add_argument("--object-duration", type=float, help="seconds of --object to use (default: all)")
+    scene.add_argument("--start", type=float, default=0.0, help="seconds into --background for the loop")
+    scene.add_argument("--geometry-stride", type=int, default=1, help="Depth Pro 2 on every Nth object frame")
+    scene.add_argument("--no-relight", action="store_true", help="skip relight preprocessing")
     ap.add_argument("--dry-run", action="store_true")
     cut = argv.index("--") if "--" in argv else len(argv)
     a = ap.parse_args(argv[:cut])
     a.sbatch_args = argv[cut + 1:]
     if a.object and a.clip:
         ap.error("use --clip or --object, not both")
-    if a.object and a.job != "segment":
-        ap.error("--object works with 'segment' only (validation needs a manual reference mask)")
-    if (a.bg or a.background or a.homography) and a.job != "depth":
-        ap.error("--bg / --background / --homography work with 'depth' only")
+    if a.object and a.job not in ("segment", "scene"):
+        ap.error("--object works with 'segment' and 'scene' only (validation needs a manual reference mask)")
+    if (a.bg or a.homography) and a.job != "depth":
+        ap.error("--bg / --homography work with 'depth' only")
+    if a.background and a.job not in ("depth", "scene"):
+        ap.error("--background works with 'depth' and 'scene' only")
+    if a.job == "scene":
+        if not (a.object and a.background):
+            ap.error("scene needs --object and --background")
+        if not a.height or a.height <= 0:
+            ap.error("scene needs --height (the subject's height in metres)")
+        if a.geometry_stride < 1:
+            ap.error("--geometry-stride must be at least 1")
+        if a.name and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", a.name):
+            ap.error("--name: lower-case letters, digits and dashes, at most 48 characters")
     if a.bg and a.background:
         ap.error("use --bg or --background, not both")
     if a.homography and not a.background:
@@ -303,7 +408,9 @@ def parse(argv):
 def main(argv=None):
     a = parse(sys.argv[1:] if argv is None else argv)
     os.chdir(ROOT)
-    if a.job == "depth":
+    if a.job == "scene":
+        submit_scene(a)
+    elif a.job == "depth":
         for name, video, homography in depth_targets(a):
             submit_depth(a, name, video, homography)
     elif a.job == "validate":

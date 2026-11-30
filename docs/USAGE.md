@@ -202,6 +202,22 @@ Limits: monocular scale is approximate (subject size can be off by roughly 10–
 
 **Depth Pro 2 backend (default).** `--depth-backend depthpro2 [--depthpro2-size s|b|l|h]` (the default) uses Apple's Depth Pro 2 instead of MoGe-2 (`--depth-backend moge`) (`requirements-depthpro2.txt`). Its metric depth is unprojected with its estimated focal length, sky and anything beyond 200 m are masked, and normals come from the point map, so the same ground selection, plane fit and scene products follow. Its output is cached as `depthpro2-<size>.npz` beside `moge.npz`. Use a different `--id` to keep a MoGe-2 scene of the same clip. Depth Pro 2 weights are research-only and download from Apple's CDN (`tools/slurm/precache_weights.py --sam2 --depthpro2 l`; see THIRD_PARTY.md). Depth Pro 2 became the default on 2026-11-30 after the comparison in [VALIDATION.md](VALIDATION.md). `tools/compare_depth_backends.py` runs both backends on the median frame, single frames and a video window, and reports calibration stability ([CLUSTER.md](CLUSTER.md)).
 
+## Use your own foreground and background
+
+`tools/build_scene.py` builds a scene from **your** foreground video and **your** static-camera background: SAM 2 mask
+from a box/point prompt, Depth Pro 2 background calibration, `prepare.py` anchor track and relight preprocessing.
+
+```sh
+python tools/build_scene.py all --id my-dog --object fg.mp4 --background bg.mp4 \
+    --box 410 120 260 520 --height 0.6 --title "My dog" --checkpoint facebook/sam2.1-hiera-small --depthpro2-size s
+python tools/build_scene.py install scenes/build/my-dog/bundle/my-dog
+```
+
+Prompt coordinates are source-video pixels on frame `--prompt-frame` (counted from `--object-start`). The stages
+`segment`, `calibrate` and `assemble` can be run one at a time; on a GPU cluster `submit.py scene` runs them as Slurm
+jobs ([CLUSTER.md](CLUSTER.md)). Work files go to `scenes/build/<id>/` (git-ignored); `install` copies the bundle into
+the git-ignored `web/assets/local-scenes/`. Needs `requirements-segmentation.txt` and `requirements-depthpro2.txt`.
+
 ## Rebuild the real examples
 
 The prepared videos are bundled, so running the app needs no dataset download or Python packages. To regenerate them from their credited original sources:

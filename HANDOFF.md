@@ -35,6 +35,7 @@ Current implementation: **25 November 2026**. Start the bundled app with `npm st
 | Foreground preparation | `tools/prepare.py` |
 | SAM 2 masks, mask scoring, cluster jobs | `tools/segment_sam2.py`, `tools/compare_masks.py`, `tools/slurm/` |
 | Own static backgrounds (Depth Pro 2 default; MoGe-2 optional) | `tools/calibrate_background.py` |
+| Own foreground + background → scene (SAM 2, Depth Pro 2, prepare, relight prep); cluster `submit.py scene` | `tools/build_scene.py`, `tools/slurm/scene.sbatch` |
 | MoGe-2 vs Depth Pro 2 calibration comparison | `tools/compare_depth_backends.py`, `tools/slurm/depth.sbatch`, `submit.py depth` |
 | Optional source download / real-case rebuild | `tools/fetch_real_media.py`, `tools/build_examples.py` |
 | Test and report map | `docs/VALIDATION.md` |

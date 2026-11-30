@@ -41,6 +41,7 @@ both override the header. `submit.py` prints the partition and reads its time li
 | `segment.sbatch` | `segment_sam2.py` on one clip → `artifacts/cluster/segment/<name>/mask.webm` + `mask.json` |
 | `validate.sbatch` | `validate_sam2.py`: SAM 2 vs DAVIS manual masks, overlays, prepare runs → `artifacts/cluster/validate/` |
 | `depth.sbatch` | `compare_depth_backends.py` on one background: MoGe-2 vs Depth Pro 2 calibration → `artifacts/cluster/depth/<name>/` |
+| `scene.sbatch` | one stage of `build_scene.py` (segment, calibrate or assemble) for your own foreground + background → `artifacts/cluster/scenes/<name>/` |
 
 ## 1. Code and inputs
 
@@ -144,6 +145,33 @@ and, for Depth Pro 2, `infer_video` over `--video-frames` (32) consecutive frame
 result goes through the same ground-plane fit as `calibrate_background.py`. `--depthpro2-size h` uses H+ (fetch it
 first) and `--backends depthpro2` skips MoGe-2. If `infer_video` runs out of GPU memory, the single-frame results are
 kept and the summary says so; rerun with `--video-window 8`.
+
+### Your own scene (foreground + background → app scene)
+
+```sh
+rsync -av fg.mp4 bg.mp4 <cluster>:grounded/scenes/inputs/          # from the workstation
+python3 tools/slurm/submit.py scene --object scenes/inputs/fg.mp4 --background scenes/inputs/bg.mp4 \
+    --box 410 120 260 520 --height 0.6 --name my-dog [--title "My dog"] [--object-start 2 --object-duration 4] --dry-run
+```
+
+This submits three jobs of `scene.sbatch`. **segment** normalises the object video (constant frame rate, short side at
+most 1080, VP9) and runs SAM 2.1 from your prompt. **calibrate** runs Depth Pro 2 on the background's temporal-median
+frame (cached in `scenes/calibration/<name>/`). Both run in parallel. **assemble** runs after both with `afterok`: it
+runs `prepare.py` on the SAM 2 mask (anchor track, reference height), the relight preprocessing, and the calibration
+that pairs your subject with the background. Prompt coordinates are in **source-video pixels**; `--prompt-frame` counts
+from `--object-start`. `--height` is the subject's real height in metres. The background needs at least as many
+seconds after `--start` as the object clip lasts. All arguments are in `artifacts/cluster/scenes/<name>/args.txt`; a
+failed stage can be resubmitted by hand with `STAGE=<stage> ARGS=<that file> sbatch --gres=gpu:1 tools/slurm/scene.sbatch`.
+
+Then, on your machine:
+
+```sh
+rsync -a <cluster>:grounded/artifacts/cluster/scenes/my-dog/bundle/my-dog/ artifacts/cluster/scenes/my-dog/bundle/my-dog/
+python tools/build_scene.py install artifacts/cluster/scenes/my-dog/bundle/my-dog
+npm start   # http://localhost:4173/?example=my-dog
+```
+
+Check `artifacts/cluster/scenes/<name>/segment/mask.json` (review list) before trusting the mask.
 
 ## Results
 

@@ -20,6 +20,7 @@ import argparse
 import json
 import math
 import re
+import shutil
 import subprocess
 import time
 from dataclasses import dataclass
@@ -494,17 +495,8 @@ def estimate_calibration(geometry: dict, rng: np.random.Generator, ground_top: f
 
 # ---------------------------------------------------------------- main
 
-def calibrate(args):
-    source = Path(args.background).resolve()
-    info = video_info(source)
-    scene_id = args.id or slug(source.stem)
-    title = args.title or source.stem.replace("_", " ").replace("-", " ").strip()
-    subject_manifest = json.loads((WEB / "assets" / "examples" / SUBJECTS[args.subject] / "scene.json").read_text())
-    duration = float(subject_manifest["playback"]["duration"])
-    if args.start + duration > info["duration"] + 1e-3:
-        raise SystemExit(f"--start {args.start} leaves less than the subject loop ({duration:.2f}s) in a {info['duration']:.1f}s clip")
-    rng = np.random.default_rng(args.seed)
-
+def background_geometry(args, source: Path, scene_id: str):
+    """Temporal-median reference frame and the depth backend's geometry, cached in scenes/calibration/<id>/."""
     cache = CACHE / scene_id
     cache.mkdir(parents=True, exist_ok=True)
     reference_path = cache / "median.png"
@@ -521,6 +513,40 @@ def calibrate(args):
         else:
             geometry = run_depthpro2(reference, args.depthpro2_size, args.device)
         np.savez_compressed(geometry_path, **geometry)
+    return reference, geometry
+
+
+def load_subject(args):
+    """(manifest, {media key: source file}, motion label, licence text) for a bundled subject or --subject-scene."""
+    if getattr(args, "subject_scene", None):
+        folder = Path(args.subject_scene).resolve()
+        manifest = json.loads((folder / "scene.json").read_text())
+        files = {key: folder / manifest["media"][key] for key in ("object", "mask") if key in manifest["media"]}
+        for key in ("geometry",):          # relight preprocessing output (tools/relight_prep.py), when present
+            if key in manifest["media"]:
+                files[key] = folder / manifest["media"][key]
+        missing = [str(f) for f in files.values() if not f.is_file()]
+        if missing or "object" not in files:
+            raise SystemExit(f"--subject-scene {folder}: missing media {missing or ['object']}")
+        return manifest, files, manifest.get("name") or "Your subject", "Your footage, not redistributed."
+    manifest = json.loads((WEB / "assets" / "examples" / SUBJECTS[args.subject] / "scene.json").read_text())
+    files = {key: "../../examples/" + value.split("../", 1)[1] for key, value in manifest["media"].items()
+             if key in ("object", "mask")}
+    motion = {"dog": "Walking dog", "camel": "Walking camel", "performer": "Spinning performer"}[args.subject]
+    return manifest, files, motion, manifest["preparation"]["license"]
+
+
+def calibrate(args):
+    source = Path(args.background).resolve()
+    info = video_info(source)
+    scene_id = args.id or slug(source.stem)
+    title = args.title or source.stem.replace("_", " ").replace("-", " ").strip()
+    subject_manifest, subject_files, motion, subject_license = load_subject(args)
+    duration = float(subject_manifest["playback"]["duration"])
+    if args.start + duration > info["duration"] + 1e-3:
+        raise SystemExit(f"--start {args.start} leaves less than the subject loop ({duration:.2f}s) in a {info['duration']:.1f}s clip")
+    rng = np.random.default_rng(args.seed)
+    reference, geometry = background_geometry(args, source, scene_id)
 
     H, W = reference.shape[:2]
     polygon = None
@@ -540,7 +566,8 @@ def calibrate(args):
     if not -1000 <= position[0] <= 1000:
         raise SystemExit("start position is outside the app's range")
 
-    out = LOCAL / scene_id
+    root = Path(args.output_root).resolve() if getattr(args, "output_root", None) else LOCAL
+    out = root / scene_id
     out.mkdir(parents=True, exist_ok=True)
     encode_segment(source, args.start, duration, size, out / "background.webm")
     poster = cv2.resize(cv2.cvtColor(reference, cv2.COLOR_RGB2BGR), (size["width"] // 2, size["height"] // 2), interpolation=cv2.INTER_AREA)
@@ -550,9 +577,18 @@ def calibrate(args):
     elif (out / "depth.png").exists():
         (out / "depth.png").unlink()
 
-    subject_media = {key: "../../examples/" + value.split("../", 1)[1] for key, value in subject_manifest["media"].items()
-                     if key in ("object", "mask")}
-    scene = {key: subject_manifest[key] for key in ("version", "object", "extraction", "shadow", "appearance", "playback")}
+    if getattr(args, "subject_scene", None):      # own subject: copy its media so the scene folder is self-contained
+        subject_media = {}
+        for key, path in subject_files.items():
+            name = f"{key}{path.suffix.lower()}"
+            shutil.copy2(path, out / name)
+            subject_media[key] = name
+    else:
+        subject_media = dict(subject_files)
+    scene = {key: subject_manifest[key] for key in ("version", "object", "extraction", "shadow", "appearance", "playback", "lighting")
+             if key in subject_manifest}
+    if getattr(args, "subject_scene", None):
+        scene["playback"] = {"duration": duration, "loop": True}
     scene["name"] = title
     scene["output"] = size
     scene["camera"] = {key: round(camera[key], 4) for key in ("height", "distance", "targetZ", "fov", "roll", "pitch")}
@@ -568,17 +604,20 @@ def calibrate(args):
                         "planeHeight": round(d, 4), "pitch": round(camera["pitch"], 3), "roll": round(camera["roll"], 3),
                         "fov": round(camera["fov"], 3), "medianGroundErrorMetres": round(ground_error, 4),
                         "occluderMinHeight": args.occluder_min_height, "occluderFraction": round(occ_fraction, 4)},
-        "foreground": subject_manifest["preparation"]["foreground"],
-        "license": "Background: local footage, not redistributed. Subject: " + subject_manifest["preparation"]["license"],
+        "foreground": subject_manifest["preparation"].get("foreground", subject_manifest["preparation"]),
+        "license": "Background: local footage, not redistributed. Subject: " + subject_license,
         "credits": "../../examples/credits.html",
         "limits": "Monocular metric scale and depth are approximate; static camera assumed; depth is a still layer.",
     }
     (out / "scene.json").write_text(json.dumps(scene, indent=2) + "\n")
-    upsert_catalog({"id": scene_id, "title": title,
-                    "description": f"Your background ({source.name}), calibrated with {backend_label(args)}. {subject_manifest['name']} subject.",
-                    "motion": {"dog": "Walking dog", "camel": "Walking camel", "performer": "Spinning performer"}[args.subject],
-                    "kind": "local", "manifest": f"assets/local-scenes/{scene_id}/scene.json",
-                    "poster": f"assets/local-scenes/{scene_id}/poster.jpg"})
+    entry = {"id": scene_id, "title": title,
+             "description": f"Your background ({source.name}), calibrated with {backend_label(args)}. {subject_manifest['name']} subject.",
+             "motion": motion, "kind": "local", "manifest": f"assets/local-scenes/{scene_id}/scene.json",
+             "poster": f"assets/local-scenes/{scene_id}/poster.jpg"}
+    if root == LOCAL:
+        upsert_catalog(entry)
+    else:   # a bundle built elsewhere (e.g. on the cluster): tools/build_scene.py install adds it to the local catalog
+        (out / "catalog-entry.json").write_text(json.dumps(entry, indent=2) + "\n")
 
     print(f"{scene_id}: ground {method}, {int(ground.sum())} inlier px; camera height {camera['height']:.2f} m, "
           f"pitch {camera['pitch']:.1f} deg, roll {camera['roll']:+.2f} deg, fov {camera['fov']:.1f} deg; "
@@ -587,12 +626,14 @@ def calibrate(args):
     return scene
 
 
-def main(argv=None):
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("background", help="static-camera background video")
     parser.add_argument("--id", help="scene id (default: from the file name)")
     parser.add_argument("--title", help="gallery title")
-    parser.add_argument("--subject", choices=sorted(SUBJECTS), default="dog")
+    parser.add_argument("--subject", choices=sorted(SUBJECTS), default="dog", help="bundled subject (ignored with --subject-scene)")
+    parser.add_argument("--subject-scene", help="your own prepared subject: a tools/prepare.py output folder (scene.json + media)")
+    parser.add_argument("--output-root", help="write the scene folder here plus catalog-entry.json instead of web/assets/local-scenes/")
     parser.add_argument("--start", type=float, default=0.0, help="seconds into the clip for the looping segment")
     parser.add_argument("--samples", type=int, default=31, help="frames in the temporal median")
     parser.add_argument("--ground-polygon", help='JSON {"polygon": [[x, y], ...], "image_size": [w, h]} restricting the ground')
@@ -606,7 +647,11 @@ def main(argv=None):
     parser.add_argument("--device", default="auto")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--force", action="store_true", help="recompute the median frame and the depth-model output")
-    calibrate(parser.parse_args(argv))
+    return parser
+
+
+def main(argv=None):
+    calibrate(build_parser().parse_args(argv))
 
 
 if __name__ == "__main__":

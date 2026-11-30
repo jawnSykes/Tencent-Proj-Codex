@@ -30,8 +30,12 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import scene_light
+
 # Silhouette-shadow guards (web/core.js validateScene): |direction| <= 4 per axis, |direction z| >= 0.05.
 MIN_ELEVATION_DEG = 14.0
+MIN_DIRECTIONAL_RATIO = 0.25    # |SH band 1| / DC below this: no usable key direction
+MIN_FIT_ELEVATION_DEG = 5.0     # fitted key below this elevation: treat the fit as unreliable
 MIN_SHADOW_Z = 0.08
 SIDE_LIGHT_WARN_DEG = 60.0
 # Fallback key light when the fit is unreliable: the bundled scenes' tuned shadow direction [0.85, -0.5].
@@ -306,9 +310,16 @@ def key_direction(normals_app: np.ndarray, luminance: np.ndarray) -> tuple[np.nd
                                     "reason": "background normals are too uniform (mostly ground) to fix the light azimuth"}
     c = fit_sh1(normals_app, luminance)
     info["sh"] = [round(float(v), 5) for v in c]
-    if np.linalg.norm(c[1:]) < 0.05 * max(c[0], 1e-6) or c[2] <= 0:
+    ratio = float(np.linalg.norm(c[1:]) / max(c[0], 1e-6))
+    info["directionalRatio"] = round(ratio, 4)
+    if ratio < MIN_DIRECTIONAL_RATIO or c[2] <= 0:
         return DEFAULT_KEY.copy(), {**info, "estimated": False, "reason": "no clear directional term (diffuse light?)"}
-    return c[1:] / np.linalg.norm(c[1:]), {**info, "estimated": True}
+    key = c[1:] / np.linalg.norm(c[1:])
+    if math.degrees(math.asin(np.clip(key[1], -1, 1))) < MIN_FIT_ELEVATION_DEG:
+        # A fit that puts the sun on the horizon is almost always skewed by trees, walls or sky in the background.
+        return DEFAULT_KEY.copy(), {**info, "estimated": False, "fitDirection": [round(float(v), 4) for v in key],
+                                    "reason": "the fit puts the key light on the horizon (unreliable)"}
+    return key, {**info, "estimated": True}
 
 
 def guard_shadow(key: np.ndarray) -> tuple[list, dict]:
@@ -333,8 +344,13 @@ def guard_shadow(key: np.ndarray) -> tuple[list, dict]:
     return [round(float(v), 4) for v in direction], notes
 
 
-def ground_light(reference: np.ndarray, fit: dict, distance: float, cells: int = 64) -> dict:
-    """Top-down key-light visibility on the ground (0 = shade, 1 = lit), key/ambient colour, and the world bounds."""
+def ground_light(reference: np.ndarray, fit: dict, distance: float, cells: int = 64,
+                 shading: np.ndarray | None = None, sun_share: float | None = None) -> dict:
+    """Top-down key-light visibility on the ground (0 = shade, 1 = lit), key/ambient colour, and the world bounds.
+
+    shading (Intrinsic's diffuse shading, albedo removed; scene_light.py) replaces the frame's luminance as the
+    light measure, so dark asphalt or a black car is not read as shade. sun_share (DiffusionLight; scene_light.py)
+    fixes the shade level: lit ground = 1, ground in shade = 1 - sun_share, and no sun (overcast) = a flat map."""
     ground = fit["ground"]
     ys, xs = np.nonzero(ground)
     if len(ys) < 200:
@@ -349,7 +365,7 @@ def ground_light(reference: np.ndarray, fit: dict, distance: float, cells: int =
     nx, nz = max(4, int(math.ceil((x1 - x0) / size))), max(4, int(math.ceil((z1 - z0) / size)))
     ix = np.clip(((x - x0) / size).astype(int), 0, nx - 1)
     iz = np.clip(((z - z0) / size).astype(int), 0, nz - 1)
-    lum = lin @ LUMA
+    lum = shading[ys, xs].astype(np.float64) if shading is not None else lin @ LUMA
     total = np.zeros((nz, nx), np.float32)
     count = np.zeros((nz, nx), np.float32)
     np.add.at(total, (iz, ix), lum)
@@ -359,6 +375,14 @@ def ground_light(reference: np.ndarray, fit: dict, distance: float, cells: int =
     filled = blur(count) > 1e-3
     shade_y, lit_y = np.percentile(lum, [10, 90])
     shade = lin[lum <= shade_y].mean(0)
+    if sun_share is not None:                 # measured light: lit = 1, shade = ambient share, overcast = flat
+        diffuse = sun_share < MIN_SUN_SHARE
+        a = 1.0 - sun_share
+        vis = np.ones_like(cell_lum) if diffuse else np.clip((cell_lum / max(lit_y, 1e-6) - a) / max(1 - a, 1e-3), 0, 1)
+        vis[~filled] = 1.0
+        lit = lin[lum >= lit_y].mean(0)
+        return {"map": vis.astype(np.float32), "diffuse": bool(diffuse), "lit": lit.tolist(), "shade": shade.tolist(),
+                "bounds": [round(float(v), 3) for v in (x0, z0, x0 + nx * size, z0 + nz * size)]}
     # Sunlit pixels with a clipped channel (bright yellow leaves clip in red) would bias the lit colour.
     unclipped = reference[ys, xs].max(axis=1) < 250
     lit_set = (lum >= lit_y) & unclipped
@@ -371,6 +395,17 @@ def ground_light(reference: np.ndarray, fit: dict, distance: float, cells: int =
 
 
 MAX_KEY_RATIO = 6.0     # sunlit : shaded irradiance for a surface facing the sun; outdoor scenes are roughly 3-10
+MIN_SUN_SHARE = 0.1     # sun share of the light on level ground below this: overcast (no key light, no cast shadow)
+
+
+def key_and_ambient_from_share(share: float, key: np.ndarray) -> tuple[list, list]:
+    """Neutral key and ambient from the sun's share of the irradiance on level ground (DiffusionLight):
+    ambient + key * L.y = 1 with key * L.y = share; key : ambient capped at MAX_KEY_RATIO as in key_and_ambient."""
+    if share < MIN_SUN_SHARE:
+        return [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]
+    ly = max(float(key[1]), math.sin(math.radians(MIN_ELEVATION_DEG)))
+    share = min(share, MAX_KEY_RATIO * ly / (1 + MAX_KEY_RATIO * ly))
+    return [round(share / ly, 4)] * 3, [round(1 - share, 4)] * 3
 
 
 def key_and_ambient(lit, shade, key: np.ndarray, diffuse: bool) -> tuple[list, list]:
@@ -411,10 +446,34 @@ def prepare_scene(result: dict, a=None) -> dict:
     pick = rng.choice(len(ys), min(40000, len(ys)), replace=False) if len(ys) else np.zeros(0, int)
     n_app = camera_to_app(geometry["normal"][ys[pick], xs[pick]].astype(np.float64), fit["frame"])
     lum = linear(reference[ys[pick], xs[pick]]) @ LUMA
-    key, key_info = key_direction(n_app, lum)
+    mode = getattr(a, "light_models", "auto") if a is not None else "auto"
+    learned = scene_light.load_cache(result.get("cache")) if mode != "off" else {}
+    if mode == "require" and "envmap" not in learned:
+        raise SystemExit(f"no DiffusionLight map in {result.get('cache')}: run the light stage "
+                         "(tools/slurm/light.sbatch, submitted by submit.py scene) before assemble")
+    sun_share, light_info = None, {"source": "heuristic"}
+    if "envmap" in learned:
+        env = scene_light.envmap_light(learned["envmap"], fit["frame"])
+        sun_share, clip_info = scene_light.combine_share(env["share"], learned.get("sky"))
+        light_info = {"source": "diffusionlight", **env, **clip_info, "sunShare": sun_share,
+                      "sky": learned.get("sky"), "probe": learned.get("envmapInfo")}
+    if sun_share is not None and env["direction"] is not None:
+        key = np.array(env["direction"], float)
+        key_info = {"estimated": True, "source": "diffusionlight"}
+        if key[1] < math.sin(math.radians(MIN_FIT_ELEVATION_DEG)):
+            key_info = {"estimated": False, "fitDirection": env["direction"],
+                        "reason": "DiffusionLight's sun is on the horizon (unreliable)"}
+            key = DEFAULT_KEY.copy()
+    else:
+        key, key_info = key_direction(n_app, lum)
+        if sun_share is not None:
+            key_info["reason"] = key_info.get("reason", "") + "; DiffusionLight found no sun"
     shadow_direction, guard_notes = guard_shadow(key)
-    gl = ground_light(reference, fit, distance)
-    key_color, ambient = key_and_ambient(gl["lit"], gl["shade"], key, gl["diffuse"])
+    gl = ground_light(reference, fit, distance, shading=learned.get("shading"), sun_share=sun_share)
+    if sun_share is not None:
+        key_color, ambient = key_and_ambient_from_share(sun_share, key)
+    else:
+        key_color, ambient = key_and_ambient(gl["lit"], gl["shade"], key, gl["diffuse"])
 
     cv2.imwrite(str(folder / "ground-light.png"), np.uint8(np.clip(gl["map"] * 255 + 0.5, 0, 255)))
     pixels = reference.reshape(-1, 3)          # whole frame: closer to the illuminant (gray world) than the ground's albedo
@@ -438,7 +497,9 @@ def prepare_scene(result: dict, a=None) -> dict:
                       "elevationDeg": round(math.degrees(math.asin(float(np.clip(key[1], -1, 1)))), 2)},
               "ambient": ambient, "shadow": {"direction": shadow_direction, **guard_notes},
               "ground": {"bounds": gl["bounds"], "diffuse": gl["diffuse"], "litLinear": gl["lit"], "shadeLinear": gl["shade"],
-                         "shadeTint": ground_tint(gl["lit"], gl["shade"])},
+                         "shadeTint": ground_tint(gl["lit"], gl["shade"]),
+                         "measure": "intrinsic shading" if learned.get("shading") is not None else "frame luminance"},
+              "light": light_info,
               "harmonisation": {"background": bg_stats, "foreground": fg_stats, "appearance": scene.get("appearance")},
               "limits": "Single-view estimate: monocular normals, one background frame, guessed subject thickness."}
     scene.setdefault("preparation", {})["lighting"] = report
@@ -447,6 +508,7 @@ def prepare_scene(result: dict, a=None) -> dict:
     preview(folder / "relight-preview.jpg", reference, scene, key, gl)
     if guard_notes.get("warning"):
         print("warning: " + guard_notes["warning"])
+    print(f"scene light: {light_info['source']}" + (f", sun share {sun_share:.2f}" if sun_share is not None else ""))
     print(f"key light {'estimated' if key_info['estimated'] else 'default (' + key_info['reason'] + ')'}: "
           f"direction {lighting['key']['direction']}, colour {key_color}, ambient {ambient}; shadow {shadow_direction}")
     return scene

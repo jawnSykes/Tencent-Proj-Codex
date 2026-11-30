@@ -9,7 +9,7 @@ node with any Python 3 (stdlib only; clips are probed with OpenCV if it is impor
     python3 tools/slurm/submit.py depth                    # MoGe-2 vs Depth Pro 2 on every background in clips.py
     python3 tools/slurm/submit.py depth --bg autumn-park   # one of them; --background FILE [--homography H] for others
     python3 tools/slurm/submit.py scene --object scenes/inputs/fg.mp4 --background scenes/inputs/bg.mp4 \
-        --box 410 120 260 520 --height 0.6 --name my-dog   # your own scene: segment || calibrate -> assemble
+        --box 410 120 260 520 --height 0.6 --name my-dog   # your own scene: segment || calibrate -> light -> assemble
     ... --size small --dry-run                             # SAM 2.1 small; print estimates + sbatch lines only
     ... -- --partition=gpu --qos=short                     # anything after -- goes to sbatch untouched
 
@@ -266,8 +266,11 @@ SCENE_RATES = {
     "prepare_per_frame": .05,     # measured ~0.02 s/frame at 960x720 (prepare.py, supplied mask); doubled for 1080p
     "relight_fit_per_frame": .05, # assumed: normals, SH fit and geometry encode per object frame
     "calibrate_decode_s": 60,     # assumed: temporal median over 31 sampled background frames
+    "light_models_s": 120,        # assumed: Intrinsic + CLIP on the median frame, model loads included
+    # assumed (no cluster timing yet): DiffusionLight SDXL at 1024 px, 3 exposures; 'iterative' paints many balls
+    "diffusionlight_s": {"iterative": 2400, "normal": 300},
 }
-SCENE_MEM = {"assemble_gb": 10, "calibrate_gb": 10}   # Depth Pro 2 L peak 9.9 GB GPU (measured); host RAM assumed
+SCENE_MEM = {"assemble_gb": 10, "calibrate_gb": 10, "light_gb": 24}   # Depth Pro 2 L peak 9.9 GB GPU (measured); host RAM assumed
 
 
 def scene_size(info):
@@ -312,6 +315,8 @@ def scene_args(a, name):
         args += ["--box-from-mask", a.box_from_mask]
     if a.no_relight:
         args.append("--no-relight")
+    else:
+        args += ["--light-models", "require"]      # the cluster has the models: never fall back silently
     return args
 
 
@@ -336,14 +341,24 @@ def submit_scene(a):
         f"{a.object}: {frames} frames @ {obj['fps']:.2f} fps, normalised to {obj['width']}x{obj['height']}; "
         f"SAM 2.1 {a.size}"])
     cal_work = SCENE_RATES["calibrate_decode_s"] + rates[a.depthpro2_size] * bg["width"] * bg["height"] / DEPTH_REF_PX
+    cal_work += 0 if a.no_relight else SCENE_RATES["light_models_s"]
     calibrate = submit(a, "scene.sbatch", f"scene {name}: calibrate", env("calibrate"), cal_work,
                        SCENE_MEM["calibrate_gb"], gpu, notes=[
-        f"{a.background}: {bg['width']}x{bg['height']}; Depth Pro 2 {a.depthpro2_size} on the median frame"])
+        f"{a.background}: {bg['width']}x{bg['height']}; Depth Pro 2 {a.depthpro2_size} on the median frame"
+        + ("" if a.no_relight else "; Intrinsic shading + CLIP sky verdict")])
+    before_assemble = [segment, calibrate]
+    if not a.no_relight:
+        light = submit(a, "light.sbatch", f"scene {name}: light", {"SCENE": name, "DEVICE": a.device,
+                                                                   "ALGORITHM": a.light_algorithm},
+                       SCENE_RATES["diffusionlight_s"][a.light_algorithm], SCENE_MEM["light_gb"], gpu, after=[calibrate],
+                       notes=[f"DiffusionLight ({a.light_algorithm}) on scenes/calibration/{name}/median.png "
+                              "-> envmap.npy (diffusionlight.sif)"])
+        before_assemble = [segment, light]
     relight = 0 if a.no_relight else frames / a.geometry_stride * (
         rates[a.depthpro2_size] * obj["width"] * obj["height"] / DEPTH_REF_PX) + frames * SCENE_RATES["relight_fit_per_frame"]
     asm_work = frames * SCENE_RATES["prepare_per_frame"] + relight + SCENE_RATES["calibrate_decode_s"]
     assemble = submit(a, "scene.sbatch", f"scene {name}: assemble", env("assemble"), asm_work, SCENE_MEM["assemble_gb"],
-                      gpu and not a.no_relight, after=[segment, calibrate], notes=[
+                      gpu and not a.no_relight, after=before_assemble, notes=[
         "prepare.py" + ("" if a.no_relight else f" + relight preprocessing (Depth Pro 2 on every {a.geometry_stride} frame(s))")
         + f" -> {SCENE_DIR}/{name}/bundle/{name}/"])
     print(f"\nwhen {assemble} finishes, on your machine:\n"
@@ -385,6 +400,8 @@ def parse(argv):
     scene.add_argument("--start", type=float, default=0.0, help="seconds into --background for the loop")
     scene.add_argument("--geometry-stride", type=int, default=1, help="Depth Pro 2 on every Nth object frame")
     scene.add_argument("--no-relight", action="store_true", help="skip relight preprocessing")
+    scene.add_argument("--light-algorithm", choices=["iterative", "normal"], default="iterative",
+                       help="DiffusionLight: the paper's 'iterative' (median of many balls) or single-pass 'normal'")
     ap.add_argument("--dry-run", action="store_true")
     cut = argv.index("--") if "--" in argv else len(argv)
     a = ap.parse_args(argv[:cut])

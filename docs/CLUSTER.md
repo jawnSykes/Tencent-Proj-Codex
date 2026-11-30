@@ -37,11 +37,12 @@ both override the header. `submit.py` prints the partition and reads its time li
 |---|---|
 | `build_image_local.sh` | builds `grounded-ml.sif` from `grounded-ml.def` on a workstation (the cluster's scratch is full) |
 | `build_image.sbatch` | the same build on a compute node, when `/disk/scratch` has ~30 GB free |
-| `fetch_weights.sbatch` | downloads SAM 2.1 large + small, MoGe-2 and Depth Pro 2 L into `hf/` (the only online job) |
+| `fetch_weights.sbatch` | downloads SAM 2.1 large + small, MoGe-2, Depth Pro 2 L and the scene-light models (DiffusionLight's SDXL set, Intrinsic, CLIP) into `hf/` and `torch/` (the only online job) |
 | `segment.sbatch` | `segment_sam2.py` on one clip → `artifacts/cluster/segment/<name>/mask.webm` + `mask.json` |
 | `validate.sbatch` | `validate_sam2.py`: SAM 2 vs DAVIS manual masks, overlays, prepare runs → `artifacts/cluster/validate/` |
 | `depth.sbatch` | `compare_depth_backends.py` on one background: MoGe-2 vs Depth Pro 2 calibration → `artifacts/cluster/depth/<name>/` |
 | `scene.sbatch` | one stage of `build_scene.py` (segment, calibrate or assemble) for your own foreground + background → `artifacts/cluster/scenes/<name>/` |
+| `light.sbatch` | `diffusionlight_probe.py` in `diffusionlight.sif`: HDR environment map of a scene's background → `scenes/calibration/<name>/envmap.npy` |
 
 ## 1. Code and inputs
 
@@ -82,6 +83,19 @@ in-memory tmpfs. Ubuntu 24.04 and later restrict the unprivileged user namespace
 fails for that reason, rerun with `SUDO=1` to build as root. When `/disk/scratch` on the nodes has ~30 GB free again,
 `sbatch tools/slurm/build_image.sbatch` builds there instead.
 
+**Second image: DiffusionLight.** The scene-light probe pins its own older stack (Python 3.11, torch 2.0.1 + cu118,
+diffusers 0.21), so it has its own image, built the same way:
+
+```sh
+DEF=tools/slurm/diffusionlight.def OUT=artifacts/image/diffusionlight.sif tools/slurm/build_image_local.sh
+rsync -av --progress artifacts/image/diffusionlight.sif <cluster>:grounded_assets/
+# or on a node: DEF=tools/slurm/diffusionlight.def SIF=~/grounded_assets/diffusionlight.sif sbatch tools/slurm/build_image.sbatch
+```
+
+It clones the upstream repository (commit recorded in `/opt/DiffusionLight/COMMIT`) and installs its
+`environment.yml` and `requirements.txt` unchanged. The main image also gained `requirements-light.txt` (Intrinsic and
+CLIP), so rebuild `grounded-ml.sif` too.
+
 The image installs the torch build from the `cu132` index. If `nvidia-smi` on a GPU node shows an older driver, change
 the index in `grounded-ml.def` (e.g. `cu128`) and rebuild; jobs with `DEVICE=cuda` stop early with that hint if torch
 cannot see the GPU. `/opt/req/pip-freeze.txt` inside the image records the exact versions.
@@ -102,6 +116,11 @@ Depth Pro 2 weights are plain HTTPS downloads from Apple's CDN, not the Hugging 
 `hf/depthpro2/`, so the jobs stage them with the other weights. Each file is checked against the server's
 `Content-Length`, and its SHA-256 goes into `hf/depthpro2/SHA256SUMS`; a rerun re-verifies them. Their licence (Apple
 Machine Learning Research Model License) allows research, non-commercial use only. See `THIRD_PARTY.md`.
+
+The scene-light models add about 20 GB: Stable Diffusion XL base (fp16 and fp32 safetensors), ControlNet depth SDXL,
+the SDXL fp16 VAE fix and DPT hybrid MiDaS for DiffusionLight (`DIFFUSIONLIGHT=0` skips them), plus CLIP ViT-L/14 and
+Intrinsic's weights (`LIGHT=0` skips them; Intrinsic's go to `torch/` and are **academic use only**). The fetch loads
+Intrinsic and CLIP once the way the jobs do, so anything they pull on first use is cached.
 
 ## 4. Submit
 
@@ -154,11 +173,18 @@ python3 tools/slurm/submit.py scene --object scenes/inputs/fg.mp4 --background s
     --box 410 120 260 520 --height 0.6 --name my-dog [--title "My dog"] [--object-start 2 --object-duration 4] --dry-run
 ```
 
-This submits three jobs of `scene.sbatch`. **segment** normalises the object video (constant frame rate, short side at
-most 1080, VP9) and runs SAM 2.1 from your prompt. **calibrate** runs Depth Pro 2 on the background's temporal-median
-frame (cached in `scenes/calibration/<name>/`). Both run in parallel. **assemble** runs after both with `afterok`: it
-runs `prepare.py` on the SAM 2 mask (anchor track, reference height), the relight preprocessing, and the calibration
-that pairs your subject with the background. Prompt coordinates are in **source-video pixels**; `--prompt-frame` counts
+This submits three jobs of `scene.sbatch` and one of `light.sbatch`. **segment** normalises the object video (constant
+frame rate, short side at most 1080, VP9) and runs SAM 2.1 from your prompt. **calibrate** runs Depth Pro 2 on the
+background's temporal-median frame, then Intrinsic (diffuse shading, albedo removed) and CLIP (sunny vs overcast) on the
+same frame, all cached in `scenes/calibration/<name>/`. Both run in parallel. **light** runs after calibrate:
+DiffusionLight paints a chrome ball into the median frame and turns it into an HDR environment map (`envmap.npy`, with
+`envmap-preview.png` to eyeball). `--light-algorithm normal` is the faster single-pass variant of the default
+`iterative`. **assemble** runs after segment and light with `afterok`: it runs `prepare.py` on the SAM 2 mask (anchor
+track, reference height), the relight preprocessing, and the calibration that pairs your subject with the background.
+The light comes from the environment map (sun direction, and the sun's share of the light: none under an overcast sky,
+which leaves only the contact shadow), the ground light map from Intrinsic's shading, with CLIP able to veto a painted
+sun. The cluster jobs pass `--light-models require`, so a missing model fails the job instead of falling back to the
+single-image estimate; `relight-report.json` → `light` records what was used. Prompt coordinates are in **source-video pixels**; `--prompt-frame` counts
 from `--object-start`. `--height` is the subject's real height in metres. The background needs at least as many
 seconds after `--start` as the object clip lasts. All arguments are in `artifacts/cluster/scenes/<name>/args.txt`; a
 failed stage can be resubmitted by hand with `STAGE=<stage> ARGS=<that file> sbatch --gres=gpu:1 tools/slurm/scene.sbatch`.

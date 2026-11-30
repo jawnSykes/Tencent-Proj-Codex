@@ -122,6 +122,13 @@ class SceneLight(unittest.TestCase):
         key, info = rp.key_direction(n, .1 + np.clip(n @ L, 0, None))
         self.assertTrue(info["estimated"])
         self.assertLess(math.degrees(math.acos(np.clip(key @ L, -1, 1))), 10)
+        weak = .5 + .05 * np.clip(n @ L, 0, None)                      # almost no directional signal
+        key, info = rp.key_direction(n, weak)
+        self.assertFalse(info["estimated"])
+        horizon = np.array([-1.0, .02, -.08]) / np.linalg.norm([-1.0, .02, -.08])
+        key, info = rp.key_direction(n, .1 + np.clip(n @ horizon, 0, None))
+        self.assertFalse(info["estimated"], "a key fitted on the horizon is not trusted")
+        np.testing.assert_allclose(key, rp.DEFAULT_KEY)
 
     def test_ground_map_finds_shade_and_colours_normalise(self):
         W, H = 320, 180

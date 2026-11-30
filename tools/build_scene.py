@@ -5,7 +5,11 @@ Stages (each one resumable; the cluster runs them as separate Slurm jobs via too
 
     segment    normalise the object video (constant frame rate, short side <= --max-short, VP9 WebM), then SAM 2
                mask from your --box / --point prompt (given in SOURCE pixels; scaled here)
-    calibrate  temporal-median background frame + Depth Pro 2 geometry (cached in scenes/calibration/<id>/)
+    calibrate  temporal-median background frame + Depth Pro 2 geometry, Intrinsic shading and the CLIP sky verdict
+               (cached in scenes/calibration/<id>/)
+    (light)    DiffusionLight environment map from the median frame: tools/diffusionlight_probe.py in its own image
+               (tools/slurm/light.sbatch, between calibrate and assemble); without it the light is estimated
+               from the frame alone
     assemble   prepare.py (supplied mask -> anchor track, reference height) -> relight preprocessing
                (tools/relight_prep.py) -> calibrated scene folder <work>/bundle/<id>/ + catalog-entry.json
     all        the three above, in order, on this machine
@@ -120,7 +124,10 @@ def calibration_args(a, extra=()):
 
 def stage_calibrate(a):
     cb, args = calibration_args(a)
-    cb.background_geometry(args, Path(args.background).resolve(), a.id)
+    reference, _ = cb.background_geometry(args, Path(args.background).resolve(), a.id)
+    if not a.no_relight:                # Intrinsic shading + CLIP sky verdict on the median frame (scene_light.py)
+        import scene_light
+        scene_light.analyse_background(cb.CACHE / a.id, reference, a.device, a.light_models)
 
 
 def stage_assemble(a):
@@ -191,6 +198,9 @@ def build_parser():
     cal.add_argument("--ground-polygon")
     rel = ap.add_argument_group("relighting")
     rel.add_argument("--no-relight", action="store_true", help="skip relight preprocessing")
+    rel.add_argument("--light-models", choices=["auto", "require", "off"], default="auto",
+                     help="learned scene light (DiffusionLight, Intrinsic, CLIP; tools/scene_light.py): use when available "
+                          "(auto), fail without them (require; the cluster jobs), or use the single-image heuristic (off)")
     rel.add_argument("--geometry-stride", type=int, default=1, help="run Depth Pro 2 on every Nth object frame")
     rel.add_argument("--thickness-factor", type=float, default=1.0,
                      help="subject front-to-back thickness relative to a round cross-section (volume shadow)")

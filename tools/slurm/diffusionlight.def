@@ -1,0 +1,35 @@
+# Apptainer image for DiffusionLight (Phongthawee et al., CVPR 2024; MIT): tools/diffusionlight_probe.py paints a
+# chrome ball into a background's median frame and turns it into an HDR environment map (light.sbatch).
+# Separate from grounded-ml.def because the upstream repo pins its own stack (Python 3.11, torch 2.0.1 + cu118,
+# diffusers 0.21, xformers 0.0.20). The repo is cloned into the image; weights (SDXL, ControlNet depth, VAE, DPT) are
+# read offline from $ASSETS/hf, fetched by fetch_weights.sbatch (DIFFUSIONLIGHT=1). cu118 wheels run on newer drivers.
+# Build: DEF=tools/slurm/diffusionlight.def SIF=~/grounded_assets/diffusionlight.sif sbatch tools/slurm/build_image.sbatch
+#    or: DEF=tools/slurm/diffusionlight.def OUT=artifacts/image/diffusionlight.sif tools/slurm/build_image_local.sh
+Bootstrap: docker
+From: condaforge/miniforge3:latest
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y --no-install-recommends git build-essential libgl1 libglib2.0-0 ca-certificates
+    rm -rf /var/lib/apt/lists/*
+    export TMPDIR=/opt/build-tmp && mkdir -p "$TMPDIR"
+    git clone https://github.com/DiffusionLight/DiffusionLight.git /opt/DiffusionLight
+    git -C /opt/DiffusionLight rev-parse HEAD > /opt/DiffusionLight/COMMIT
+    # The repo's own environment (python 3.11.6, cudatoolkit 11.8, openexr) and pip pins, unchanged.
+    conda env create -p /opt/dlenv -f /opt/DiffusionLight/environment.yml
+    /opt/dlenv/bin/pip install --no-cache-dir -r /opt/DiffusionLight/requirements.txt
+    conda clean -afy
+    /opt/dlenv/bin/pip freeze > /opt/DiffusionLight/pip-freeze.txt
+    date -u +%Y-%m-%dT%H:%M:%SZ > /opt/DiffusionLight/built-at.txt
+    rm -rf /opt/build-tmp
+
+%environment
+    export PATH=/opt/dlenv/bin:$PATH
+    export DIFFUSIONLIGHT_REPO=/opt/DiffusionLight
+    export PYTHONUNBUFFERED=1
+
+%test
+    /opt/dlenv/bin/python -c "import torch, diffusers, transformers, ezexr, numpy, PIL, skimage; print('torch', torch.__version__, '| diffusers', diffusers.__version__)"
+    test -d "/opt/DiffusionLight/models" || { echo "DiffusionLight LoRA folder missing (models/)"; exit 1; }
+    cat /opt/DiffusionLight/COMMIT

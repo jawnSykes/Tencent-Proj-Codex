@@ -1,0 +1,13 @@
+# Optional: learned scene light for tools/build_scene.py (tools/scene_light.py), run in the calibrate stage on the
+# background's median frame. Without it the light is estimated from the frame alone. Python 3.12.
+#   Intrinsic (Careaga & Aksoy, TOG 2023/2024): diffuse shading for the ground light map. ACADEMIC USE ONLY, patent
+#     pending (THIRD_PARTY.md); weights download from the repo's GitHub releases into $TORCH_HOME on first use.
+#   CLIP (openai/clip-vit-large-patch14, MIT) via transformers: zero-shot sunny vs overcast cross-check.
+# DiffusionLight runs in its own image (tools/slurm/diffusionlight.def), not from this file.
+# No upstream tags: unpinned here; the job image records the installed versions in /opt/req/pip-freeze.txt.
+-r requirements-media.txt
+torch==2.15.0
+torchvision==0.29.2
+scikit-image
+transformers
+intrinsic @ git+https://github.com/compphoto/Intrinsic.git

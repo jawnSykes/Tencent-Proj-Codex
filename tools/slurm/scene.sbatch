@@ -1,7 +1,8 @@
 #!/bin/bash
-# One stage of an own-footage scene build: tools/build_scene.py STAGE @ARGS. submit.py scene submits three of these:
-#     segment (normalise the object video + SAM 2) || calibrate (Depth Pro 2 background geometry)
-#       -> assemble (prepare.py, relight preprocessing, scene bundle), with --dependency=afterok
+# One stage of an own-footage scene build: tools/build_scene.py STAGE @ARGS. submit.py scene submits three of these
+# and one light.sbatch (DiffusionLight, its own image):
+#     segment (normalise the object video + SAM 2) || calibrate (Depth Pro 2 geometry, Intrinsic shading, CLIP)
+#       -> light -> assemble (prepare.py, relight preprocessing, scene bundle), with --dependency=afterok
 #     python3 tools/slurm/submit.py scene --object scenes/inputs/fg.mp4 --background scenes/inputs/bg.mp4 \
 #         --box X Y W H --height 0.6 --name my-dog
 #     cat grounded-scene-JOB_ID.out

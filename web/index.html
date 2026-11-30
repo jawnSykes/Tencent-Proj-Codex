@@ -50,7 +50,7 @@
       </section>
       <section class="panel"><p class="eyebrow">05 / LIGHTING</p>
         <label class="small-check"><input id="lighting-enabled" type="checkbox"> Relight the subject</label>
-        <label class="field">Shadow<select id="shadow-mode"><option value="silhouette">Silhouette (camera-view outline)</option><option value="volume">Volume (needs subject geometry)</option></select></label>
+        <label class="field">Shadow<select id="shadow-mode"><option value="silhouette">Silhouette (camera-view outline)</option><option value="volume">Volume (light-view, from subject geometry)</option></select></label>
         <label class="slider-label">Relight strength<output id="light-strength-value">0.80</output><input id="light-strength" type="range" min="0" max="1" value="0.8" step="0.01"></label>
         <label class="slider-label">Remove source light<output id="delight-value">0.50</output><input id="delight" type="range" min="0" max="1" value="0.5" step="0.01"></label>
         <label class="slider-label">Key azimuth<output id="key-azimuth-value">0</output><input id="key-azimuth" type="range" min="-180" max="180" value="0" step="1"></label>
@@ -59,7 +59,7 @@
         <label class="slider-label">Contact occlusion<output id="contact-ao-value">0.50</output><input id="contact-ao" type="range" min="0" max="1" value="0.5" step="0.01"></label>
         <label class="slider-label">Contrast<output id="contrast-value">1.00</output><input id="contrast" type="range" min="0.5" max="2" value="1" step="0.01"></label>
         <label class="slider-label">Saturation<output id="saturation-value">1.00</output><input id="saturation" type="range" min="0" max="2" value="1" step="0.01"></label>
-        <label class="small-check"><input id="self-shadow" type="checkbox" checked> Self-shadowing (needs geometry)</label>
+        <label class="small-check"><input id="self-shadow" type="checkbox" checked> Self-shadowing</label>
         <p id="lighting-info" class="hint">Own-footage scenes built with tools/build_scene.py carry estimated lighting. Azimuth 0 = light from behind the camera.</p>
       </section>
     </aside>

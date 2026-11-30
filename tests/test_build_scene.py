@@ -166,6 +166,35 @@ class Assemble(unittest.TestCase):
         for name in ("ground-light.png", "relight-report.json", "relight-preview.jpg"):
             self.assertTrue((bundle / name).is_file(), name)
 
+    def test_learned_light_overcast_gives_ambient_light_and_no_cast_shadow(self):
+        import scene_light
+        from test_scene_light import synthetic_envmap
+        seeded = self.cache / "my-dog"
+        frame = cb.GroundFrame.from_plane(*synthetic_camera(1.6, 8.0, 0.0))
+        np.save(seeded / "envmap.npy", synthetic_envmap(frame, zenith_boost=.5))          # overcast: no sun peak
+        (seeded / "sky.json").write_text(json.dumps({"sun": .1, "overcast": .9}))
+
+        def fake_model(rgb):
+            h, w = rgb.shape[:2]
+            return {"depth": np.full((h, w), 5.0, np.float32), "focallength_px": np.float64(w)}
+
+        argv = [x for x in self.argv if x != "--no-relight"] + ["--geometry-stride", "8", "--light-models", "require"]
+        with mock.patch.object(cb, "load_depthpro2", return_value=(fake_model, None)):
+            bs.main(argv)
+        scene = json.loads((self.work / "bundle" / "my-dog" / "scene.json").read_text())
+        self.assertEqual(scene["lighting"]["key"]["color"], [0.0, 0.0, 0.0])
+        self.assertEqual(scene["lighting"]["ambient"], [1.0, 1.0, 1.0])
+        report = scene["preparation"]["lighting"]
+        self.assertEqual(report["light"]["source"], "diffusionlight")
+        self.assertTrue(report["ground"]["diffuse"])
+        self.assertEqual(report["ground"]["measure"], "frame luminance")          # no shading.npy seeded
+
+    def test_require_fails_without_a_light_map(self):
+        argv = [x for x in self.argv if x != "--no-relight"] + ["--light-models", "require"]
+        fake = lambda rgb: {"depth": np.full(rgb.shape[:2], 5.0, np.float32), "focallength_px": np.float64(rgb.shape[1])}  # noqa: E731
+        with mock.patch.object(cb, "load_depthpro2", return_value=(fake, None)), self.assertRaisesRegex(SystemExit, "DiffusionLight"):
+            bs.main(argv + ["--geometry-stride", "8"])
+
     def test_calibration_cache_recomputes_for_a_different_background(self):
         (self.cache / "my-dog" / "source.json").write_text(json.dumps({"background": "other.mp4", "bytes": 1, "samples": 31}))
         with mock.patch.object(cb, "run_depthpro2", side_effect=RuntimeError("recomputed")):

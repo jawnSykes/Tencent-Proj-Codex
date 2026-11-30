@@ -57,8 +57,10 @@ function updateControls(){
     $(id).value=value;$(`${id}-value`).value=Number(value).toFixed(digits);
   }
   const estimate=s.preparation?.lighting?.key;
-  $('lighting-info').textContent=estimate?`Key light ${estimate.estimated?'estimated from the background':'default ('+estimate.reason+')'}${s.preparation.lighting.shadow?.warning?'. '+s.preparation.lighting.shadow.warning:''}. Azimuth 0 = light from behind the camera.`
-    :'Own-footage scenes built with tools/build_scene.py carry estimated lighting. Azimuth 0 = light from behind the camera.';
+  const geometryNote=geometry?'Subject geometry loaded: per-pixel normals, volume shadow and self-shadowing are available.'
+    :'No subject geometry: relighting treats the subject as a flat card; volume shadow and self-shadowing need a scene built with tools/build_scene.py.';
+  $('lighting-info').textContent=`${geometryNote} `+(estimate?`Key light ${estimate.estimated?'estimated from the background':'default ('+estimate.reason+')'}${s.preparation.lighting.shadow?.warning?'. '+s.preparation.lighting.shadow.warning:''}. Azimuth 0 = light from behind the camera.`
+    :'Azimuth 0 = light from behind the camera.');
 }
 function updateSourceLabels(){
   const example=examples.find((item)=>item.id===selectedExampleId);

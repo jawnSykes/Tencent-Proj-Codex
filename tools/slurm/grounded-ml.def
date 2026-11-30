@@ -1,5 +1,6 @@
 # Apptainer image for Grounded's offline model tools: Python 3.12, CUDA torch (also runs on CPU), SAM 2
-# (requirements-segmentation.txt), MoGe-2 (requirements-calibration.txt) and Depth Pro 2 (requirements-depthpro2.txt).
+# (requirements-segmentation.txt), MoGe-2 (requirements-calibration.txt), Depth Pro 2 (requirements-depthpro2.txt) and the
+# learned scene light: Intrinsic + CLIP (requirements-light.txt). DiffusionLight has its own image (diffusionlight.def).
 # It holds the environment only. Code, media, outputs and weights stay outside and are bind-mounted by the jobs
 # (tools/slurm/common.sh), so a code change needs no rebuild; a requirements change does.
 # Build on the cluster: sbatch tools/slurm/build_image.sbatch (docs/CLUSTER.md).
@@ -12,6 +13,7 @@ From: ubuntu:24.04
     requirements-calibration.txt /opt/req/requirements-calibration.txt
     requirements-segmentation.txt /opt/req/requirements-segmentation.txt
     requirements-depthpro2.txt /opt/req/requirements-depthpro2.txt
+    requirements-light.txt /opt/req/requirements-light.txt
 
 %post
     export DEBIAN_FRONTEND=noninteractive
@@ -31,7 +33,7 @@ From: ubuntu:24.04
     # SAM 2 builds against the installed torch; its optional CUDA extension is skipped (post-processing only).
     SAM2_BUILD_CUDA=0 /opt/venv/bin/pip install --no-cache-dir --no-build-isolation \
         -r /opt/req/requirements-segmentation.txt -r /opt/req/requirements-calibration.txt \
-        -r /opt/req/requirements-depthpro2.txt
+        -r /opt/req/requirements-depthpro2.txt -r /opt/req/requirements-light.txt
     /opt/venv/bin/pip freeze > /opt/req/pip-freeze.txt
     date -u +%Y-%m-%dT%H:%M:%SZ > /opt/req/built-at.txt
     rm -rf /opt/build-tmp
@@ -41,4 +43,4 @@ From: ubuntu:24.04
     export PYTHONUNBUFFERED=1
 
 %test
-    /opt/venv/bin/python -c "import torch, torchvision, cv2, imageio_ffmpeg, sam2, moge, huggingface_hub, timm, depth_pro_2; from sam2.sam2_video_predictor import SAM2VideoPredictor; from depth_pro_2 import create_model_and_transforms, PRESETS; print('torch', torch.__version__, '| opencv', cv2.__version__)"
+    /opt/venv/bin/python -c "import torch, torchvision, cv2, imageio_ffmpeg, sam2, moge, huggingface_hub, timm, depth_pro_2, transformers, intrinsic.pipeline; from sam2.sam2_video_predictor import SAM2VideoPredictor; from depth_pro_2 import create_model_and_transforms, PRESETS; print('torch', torch.__version__, '| opencv', cv2.__version__)"

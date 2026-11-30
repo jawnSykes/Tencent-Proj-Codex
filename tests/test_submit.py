@@ -164,7 +164,7 @@ class DryRunTests(unittest.TestCase):
         self.assertIn("--partition=p", line)
         self.assertIn("DEVICE=cpu", line)
 
-    def test_scene_chains_assemble_after_segment_and_calibrate(self):
+    def test_scene_chains_light_after_calibrate_and_assemble_after_segment_and_light(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(submit, "ROOT", Path(tmp)), \
                 mock.patch.object(submit, "require_input"):
@@ -172,10 +172,15 @@ class DryRunTests(unittest.TestCase):
                                  "--box", "1", "2", "3", "4", "--height", "0.6", "--name", "my-dog", "--dry-run"])
             args = (Path(tmp) / "artifacts/cluster/scenes/my-dog/args.txt").read_text().splitlines()
         lines = [ln for ln in text.splitlines() if "sbatch --parsable" in ln]
-        self.assertEqual(len(lines), 3)
-        self.assertTrue(all("scene.sbatch" in ln and "--gres=gpu:1" in ln for ln in lines))
-        self.assertEqual([ln.split("STAGE=")[1].split()[0] for ln in lines], ["segment", "calibrate", "assemble"])
-        self.assertIn("--dependency=afterok:<scene my-dog: segment>:<scene my-dog: calibrate>", lines[2].replace("'", ""))
+        self.assertEqual(len(lines), 4)
+        self.assertTrue(all("--gres=gpu:1" in ln for ln in lines))
+        scene_lines = [ln for ln in lines if "scene.sbatch" in ln]
+        self.assertEqual([ln.split("STAGE=")[1].split()[0] for ln in scene_lines], ["segment", "calibrate", "assemble"])
+        light = next(ln for ln in lines if "light.sbatch" in ln)
+        self.assertIn("SCENE=my-dog", light)
+        self.assertIn("--dependency=afterok:<scene my-dog: calibrate>", light.replace("'", ""))
+        self.assertIn("--dependency=afterok:<scene my-dog: segment>:<scene my-dog: light>", scene_lines[2].replace("'", ""))
+        self.assertEqual(args[args.index("--light-models") + 1], "require")
         self.assertIn("build_scene.py install artifacts/cluster/scenes/my-dog/bundle/my-dog", text)
         self.assertEqual(args[args.index("--box") + 1:args.index("--box") + 5], ["1", "2", "3", "4"])
         self.assertEqual(args[args.index("--work") + 1], "artifacts/cluster/scenes/my-dog")

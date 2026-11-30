@@ -633,7 +633,8 @@ def calibrate(args):
           f"pitch {camera['pitch']:.1f} deg, roll {camera['roll']:+.2f} deg, fov {camera['fov']:.1f} deg; "
           f"median ground disagreement {ground_error:.3f} m; occluders {100 * occ_fraction:.1f}% of pixels")
     print(f"open http://localhost:4173/?example={scene_id}")
-    return dict(scene=scene, folder=out, fit=fit, reference=reference, geometry=geometry, size=size)
+    return dict(scene=scene, folder=out, fit=fit, reference=reference, geometry=geometry, size=size,
+                cache=CACHE / scene_id)
 
 
 def build_parser():

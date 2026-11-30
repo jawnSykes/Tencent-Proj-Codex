@@ -17,6 +17,12 @@ From: ubuntu:24.04
 
 %post
     export DEBIAN_FRONTEND=noninteractive
+    # Hosts without an IPv6 route: apt would try the mirrors' IPv6 addresses first and fail (Network is unreachable).
+    echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4
+    # archive.ubuntu.com / security.ubuntu.com time out from some networks: use the kernel.org mirror (same archive,
+    # packages still verified against Ubuntu's signing keys). Covers deb822 (24.04) and sources.list (22.04) images.
+    sed -i -E 's#https?://(archive|security)\.ubuntu\.com/ubuntu/?#http://mirrors.edge.kernel.org/ubuntu/#g' \
+        /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
     apt-get update
     apt-get install -y --no-install-recommends python3.12 python3.12-venv python3.12-dev build-essential git \
         ca-certificates libgl1 libglib2.0-0

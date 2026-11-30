@@ -10,6 +10,12 @@ From: condaforge/miniforge3:latest
 
 %post
     export DEBIAN_FRONTEND=noninteractive
+    # Hosts without an IPv6 route: apt would try the mirrors' IPv6 addresses first and fail (Network is unreachable).
+    echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4
+    # archive.ubuntu.com / security.ubuntu.com time out from some networks: use the kernel.org mirror (same archive,
+    # packages still verified against Ubuntu's signing keys). Covers deb822 (24.04) and sources.list (22.04) images.
+    sed -i -E 's#https?://(archive|security)\.ubuntu\.com/ubuntu/?#http://mirrors.edge.kernel.org/ubuntu/#g' \
+        /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
     apt-get update
     apt-get install -y --no-install-recommends git build-essential libgl1 libglib2.0-0 ca-certificates
     rm -rf /var/lib/apt/lists/*
@@ -18,7 +24,13 @@ From: condaforge/miniforge3:latest
     git -C /opt/DiffusionLight rev-parse HEAD > /opt/DiffusionLight/COMMIT
     # The repo's own environment (python 3.11.6, cudatoolkit 11.8, openexr) and pip pins, unchanged.
     conda env create -p /opt/dlenv -f /opt/DiffusionLight/environment.yml
-    /opt/dlenv/bin/pip install --no-cache-dir -r /opt/DiffusionLight/requirements.txt
+    # The pinned OpenEXR==1.3.9 (pip) only builds from source, and against OpenEXR 3 it links the 2.x library names
+    # (Half, IlmImf) and fails. Use prebuilt Python bindings instead: conda-forge's openexr-python, else the
+    # OpenEXR 3.x wheel (it keeps the InputFile/OutputFile API that skylibs' ezexr uses; %test checks a round trip).
+    conda install -y -p /opt/dlenv -c conda-forge openexr-python \
+        || /opt/dlenv/bin/pip install --no-cache-dir "OpenEXR>=3.2"
+    grep -viE '^openexr' /opt/DiffusionLight/requirements.txt > /opt/build-tmp/requirements.txt
+    /opt/dlenv/bin/pip install --no-cache-dir -r /opt/build-tmp/requirements.txt
     conda clean -afy
     /opt/dlenv/bin/pip freeze > /opt/DiffusionLight/pip-freeze.txt
     date -u +%Y-%m-%dT%H:%M:%SZ > /opt/DiffusionLight/built-at.txt
@@ -30,6 +42,7 @@ From: condaforge/miniforge3:latest
     export PYTHONUNBUFFERED=1
 
 %test
-    /opt/dlenv/bin/python -c "import torch, diffusers, transformers, ezexr, numpy, PIL, skimage; print('torch', torch.__version__, '| diffusers', diffusers.__version__)"
+    /opt/dlenv/bin/python -c "import torch, diffusers, transformers, ezexr, OpenEXR, numpy, PIL, skimage; print('torch', torch.__version__, '| diffusers', diffusers.__version__)"
+    /opt/dlenv/bin/python -c "import numpy as np, ezexr, tempfile, os; p = os.path.join(tempfile.mkdtemp(), 't.exr'); ezexr.imwrite(p, np.ones((4, 8, 3), np.float32)); assert ezexr.imread(p).shape[:2] == (4, 8); print('exr round trip ok')"
     test -d "/opt/DiffusionLight/models" || { echo "DiffusionLight LoRA folder missing (models/)"; exit 1; }
     cat /opt/DiffusionLight/COMMIT
